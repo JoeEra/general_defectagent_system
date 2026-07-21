@@ -401,6 +401,55 @@ type AgentToolSpec = {
   mcp_ready: boolean
 }
 
+type AgentToolBinding = {
+  agent_key: string
+  tool_name: string
+  risk_level: string
+  requires_human_confirmation: boolean
+}
+
+type OrchestratorDefinition = {
+  orchestrator_key: string
+  display_name: string
+  description: string
+  purpose: string
+  members: {
+    agent_key: string
+    display_name: string
+    description: string
+    sequence: number
+    tool_bindings: AgentToolBinding[]
+  }[]
+}
+
+type OrchestrationRun = {
+  orchestration_run_id: string
+  project_id?: string
+  orchestrator_key: string
+  title: string
+  user_requirement: string
+  status: string
+  steps: {
+    step_id: string
+    agent_key: string
+    display_name: string
+    sequence: number
+    status: string
+    tool_names: string[]
+    result: Record<string, unknown>
+    error?: string
+  }[]
+  approvals: {
+    approval_request_id: string
+    tool_name: string
+    risk_level: string
+    status: string
+    decision_note: string
+  }[]
+  final_result: Record<string, unknown>
+  error?: string
+}
+
 type ActionKey =
   | 'dataset'
   | 'labelMapping'
@@ -726,7 +775,7 @@ function normalizeBigModelPlanPayload(payload: Record<string, unknown>): BigMode
 function App() {
   const [projects, setProjects] = useState<Project[]>([])
   const [selectedProjectId, setSelectedProjectId] = useState<string>()
-  const [activeTab, setActiveTab] = useState('overview')
+  const [activeTab, setActiveTab] = useState('orchestration')
   const [datasets, setDatasets] = useState<DatasetVersion[]>([])
   const [datasetReport, setDatasetReport] = useState<DatasetValidationReport>()
   const [datasetProfile, setDatasetProfile] = useState<DatasetProfile>()
@@ -755,6 +804,10 @@ function App() {
   const [agentStatuses, setAgentStatuses] = useState<AgentRuntimeStatus[]>([])
   const [agentTasks, setAgentTasks] = useState<AgentTask[]>([])
   const [agentTools, setAgentTools] = useState<AgentToolSpec[]>([])
+  const [orchestrators, setOrchestrators] = useState<OrchestratorDefinition[]>([])
+  const [orchestrationRuns, setOrchestrationRuns] = useState<OrchestrationRun[]>([])
+  const [selectedOrchestrationRun, setSelectedOrchestrationRun] = useState<OrchestrationRun>()
+  const [activeOrchestratorKey, setActiveOrchestratorKey] = useState('training_orchestrator')
   const [selectedRowKeys, setSelectedRowKeys] = useState<Record<string, string[]>>({})
   const [busy, setBusy] = useState(false)
   const [action, setAction] = useState<ActionKey>()
@@ -808,6 +861,11 @@ function App() {
   const downloadedBigModels = modelAssetTasks.filter((task) => task.task_type === 'download' && task.status === 'succeeded')
   const fineTunedBigModels = modelAssetTasks.filter((task) => task.task_type === 'finetune' && task.status === 'succeeded')
   const pendingReviewCount = reviewTasks.filter((task) => task.status !== 'resolved').length
+  const activeOrchestrator = orchestrators.find((item) => item.orchestrator_key === activeOrchestratorKey) ?? orchestrators[0]
+  const activeOrchestrationRun =
+    selectedOrchestrationRun?.orchestrator_key === activeOrchestrator?.orchestrator_key
+      ? selectedOrchestrationRun
+      : orchestrationRuns.find((item) => item.orchestrator_key === activeOrchestrator?.orchestrator_key)
   const defaultLlmConfig = llmConfigs.find((config) => config.is_default) ?? llmConfigs[0]
 
   function modelLabel(modelId?: string) {
@@ -964,7 +1022,7 @@ function App() {
 
   async function loadProjectData(projectId = selectedProjectId) {
     if (!projectId) return
-    const [datasetRows, planRows, runRows, assetRows, modelRows, jobRows, taskRows, memoryRows, reportRows, llmRows, settingRows, statusRows, agentTaskRows, toolRows] = await Promise.all([
+    const [datasetRows, planRows, runRows, assetRows, modelRows, jobRows, taskRows, memoryRows, reportRows, llmRows, settingRows, statusRows, agentTaskRows, toolRows, orchestratorRows, orchestrationRunRows] = await Promise.all([
       apiGet<DatasetVersion[]>(`/api/v1/datasets?project_id=${projectId}`),
       apiGet<GeneratedPlan[]>(`/api/v1/training/plan-records?project_id=${projectId}`),
       apiGet<TrainingRun[]>(`/api/v1/training/runs?project_id=${projectId}`),
@@ -978,7 +1036,9 @@ function App() {
       apiGet<AgentSetting[]>('/api/v1/agents/settings'),
       apiGet<AgentRuntimeStatus[]>('/api/v1/agents/settings/status'),
       apiGet<AgentTask[]>(`/api/v1/agents/tasks?project_id=${projectId}`),
-      apiGet<AgentToolSpec[]>('/api/v1/agents/tools')
+      apiGet<AgentToolSpec[]>('/api/v1/agents/tools'),
+      apiGet<OrchestratorDefinition[]>('/api/v1/agents/orchestrators'),
+      apiGet<OrchestrationRun[]>(`/api/v1/agents/orchestrations?project_id=${projectId}`)
     ])
     setDatasets(datasetRows)
     setPlanRecords(planRows)
@@ -994,6 +1054,11 @@ function App() {
     setAgentStatuses(statusRows)
     setAgentTasks(agentTaskRows)
     setAgentTools(toolRows)
+    setOrchestrators(orchestratorRows)
+    setOrchestrationRuns(orchestrationRunRows)
+    setSelectedOrchestrationRun((current) =>
+      current ? orchestrationRunRows.find((row) => row.orchestration_run_id === current.orchestration_run_id) ?? orchestrationRunRows[0] : orchestrationRunRows[0]
+    )
     const latestTrainingPlan = planRows.find((row) => row.plan_type === 'small_model_training')
     const latestBigModelPlan = planRows.find((row) => row.plan_type === 'big_model_finetune')
     const latestDatasetConfigPlan = planRows.find((row) => row.plan_type === 'dataset_config')
@@ -2031,6 +2096,40 @@ function App() {
     await loadProjectData()
   }
 
+  async function startOrchestration(orchestrator: OrchestratorDefinition) {
+    if (!selectedProject) {
+      message.warning('请先选择一个质检项目。')
+      return
+    }
+    const run = await runTask(
+      () =>
+        apiPost<OrchestrationRun>('/api/v1/agents/orchestrations', {
+          project_id: selectedProject.project_id,
+          orchestrator_key: orchestrator.orchestrator_key,
+          title: `${orchestrator.display_name}：${selectedProject.name}`,
+          user_requirement: orchestrator.purpose
+        }),
+      '编排任务已创建'
+    )
+    if (!run) return
+    setSelectedOrchestrationRun(run)
+    await loadProjectData()
+  }
+
+  async function decideOrchestrationApproval(approvalRequestId: string, approved: boolean) {
+    const run = await runTask(
+      () =>
+        apiPost<OrchestrationRun>(`/api/v1/agents/orchestrations/approvals/${approvalRequestId}`, {
+          approved,
+          decision_note: approved ? '已确认按 dry-run 编排继续。' : '人工拒绝该高风险步骤。'
+        }),
+      approved ? '审批已通过，编排继续执行' : '审批已拒绝，编排已停止'
+    )
+    if (!run) return
+    setSelectedOrchestrationRun(run)
+    await loadProjectData()
+  }
+
   function deleteLlmConfig(row: LLMConfig) {
     const confirmed = window.confirm(`确认删除模型 API「${row.name}」吗？已绑定的智能体会回退到默认策略或本地配置。`)
     if (!confirmed) return
@@ -2729,6 +2828,129 @@ function App() {
                       )
                     },
                     {
+                      key: 'orchestration',
+                      label: (
+                        <span className="tab-label">
+                          <Bot size={15} /> 智能体编排
+                        </span>
+                      ),
+                      children: (
+                        <div className="orchestration-workbench">
+                          <section className="orchestration-hero">
+                            <div>
+                              <Tag color="blue">多智能体任务工作台</Tag>
+                              <Typography.Title level={2}>{activeOrchestrator?.display_name ?? '加载编排定义中…'}</Typography.Title>
+                              <Typography.Paragraph>{activeOrchestrator?.purpose}</Typography.Paragraph>
+                            </div>
+                            <div className="orchestration-hero-actions">
+                              {orchestrators.map((orchestrator) => (
+                                <Button
+                                  key={orchestrator.orchestrator_key}
+                                  type={activeOrchestrator?.orchestrator_key === orchestrator.orchestrator_key ? 'primary' : 'default'}
+                                  onClick={() => setActiveOrchestratorKey(orchestrator.orchestrator_key)}
+                                >
+                                  {orchestrator.display_name}
+                                </Button>
+                              ))}
+                              {activeOrchestrator && (
+                                <Button type="primary" icon={<Play size={16} />} loading={busy} onClick={() => startOrchestration(activeOrchestrator)}>
+                                  发起本次编排
+                                </Button>
+                              )}
+                            </div>
+                          </section>
+
+                          <section className="surface orchestration-canvas">
+                            <div className="section-title section-title-row">
+                              <span>协作链路</span>
+                              <span className="orchestration-caption">点击任一智能体可配置其模型、提示词及授权工具</span>
+                            </div>
+                            <div className="agent-flow-canvas">
+                              {activeOrchestrator?.members.map((member, index) => {
+                                const step = activeOrchestrationRun?.steps.find((item) => item.agent_key === member.agent_key)
+                                return (
+                                  <div className="agent-flow-node-wrap" key={member.agent_key}>
+                                    <button
+                                      className={`agent-flow-node ${step?.status ?? 'ready'}`}
+                                      onClick={() => {
+                                        const setting = agentSettings.find((item) => item.agent_key === member.agent_key)
+                                        if (setting) openAgentSetting(setting)
+                                        else setDetail({ title: member.display_name, content: <JsonBlock value={member} /> })
+                                      }}
+                                    >
+                                      <span className="agent-flow-number">{member.sequence}</span>
+                                      <strong>{member.display_name}</strong>
+                                      <small>{step?.status ?? 'ready'}</small>
+                                      <div className="agent-flow-tools">
+                                        {member.tool_bindings.map((binding) => (
+                                          <Tag color={binding.requires_human_confirmation ? 'orange' : 'blue'} key={binding.tool_name}>
+                                            {binding.tool_name}
+                                          </Tag>
+                                        ))}
+                                      </div>
+                                    </button>
+                                    {index < (activeOrchestrator.members.length - 1) && <div className="agent-flow-arrow">→</div>}
+                                  </div>
+                                )
+                              })}
+                            </div>
+                          </section>
+
+                          <div className="orchestration-detail-grid">
+                            <section className="surface">
+                              <div className="section-title">本次协作运行</div>
+                              {activeOrchestrationRun ? (
+                                <>
+                                  <Space wrap>
+                                    <Tag color={activeOrchestrationRun.status === 'succeeded' ? 'green' : activeOrchestrationRun.status === 'waiting_approval' ? 'orange' : 'blue'}>
+                                      {activeOrchestrationRun.status}
+                                    </Tag>
+                                    <strong>{activeOrchestrationRun.title}</strong>
+                                  </Space>
+                                  <p className="orchestration-result-message">{String(activeOrchestrationRun.final_result.message ?? '正在等待智能体返回结果。')}</p>
+                                  <div className="orchestration-step-list">
+                                    {activeOrchestrationRun.steps.map((step) => (
+                                      <div className="orchestration-step" key={step.step_id}>
+                                        <Tag color={step.status === 'succeeded' ? 'green' : step.status === 'waiting_approval' ? 'orange' : step.status === 'rejected' ? 'red' : 'default'}>{step.status}</Tag>
+                                        <strong>{step.sequence}. {step.display_name}</strong>
+                                        <span>{step.tool_names.join('、')}</span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </>
+                              ) : (
+                                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="尚未发起该编排；从上方开始一次协作任务。" />
+                              )}
+                            </section>
+                            <section className="surface orchestration-side-panel">
+                              <div className="section-title">审批与协作历史</div>
+                              {activeOrchestrationRun?.approvals.filter((item) => item.status === 'pending').map((approval) => (
+                                <div className="orchestration-approval" key={approval.approval_request_id}>
+                                  <ShieldCheck size={16} />
+                                  <span>{approval.tool_name} 需要人工确认</span>
+                                  <Button size="small" type="primary" onClick={() => decideOrchestrationApproval(approval.approval_request_id, true)}>批准</Button>
+                                  <Button size="small" danger onClick={() => decideOrchestrationApproval(approval.approval_request_id, false)}>拒绝</Button>
+                                </div>
+                              ))}
+                              <List
+                                size="small"
+                                dataSource={orchestrationRuns.filter((item) => item.orchestrator_key === activeOrchestrator?.orchestrator_key).slice(0, 5)}
+                                locale={{ emptyText: '暂无协作历史' }}
+                                renderItem={(run) => (
+                                  <List.Item actions={[<Button type="link" size="small" onClick={() => setSelectedOrchestrationRun(run)}>查看</Button>]}>
+                                    <Space size={6}>
+                                      <Tag color={run.status === 'succeeded' ? 'green' : run.status === 'waiting_approval' ? 'orange' : 'blue'}>{run.status}</Tag>
+                                      <span>{run.title}</span>
+                                    </Space>
+                                  </List.Item>
+                                )}
+                              />
+                            </section>
+                          </div>
+                        </div>
+                      )
+                    },
+                    {
                       key: 'dataset',
                       label: (
                         <span className="tab-label">
@@ -3273,6 +3495,72 @@ function App() {
                       ),
                       children: (
                         <div className="agent-grid">
+                          <section className="surface orchestration-wide">
+                            <div className="section-title section-title-row">
+                              <span>智能体编排中心</span>
+                              <Tag color="blue">以业务闭环组织专业智能体与工具</Tag>
+                            </div>
+                            <div className="orchestrator-card-grid">
+                              {orchestrators.map((orchestrator) => (
+                                <article className="orchestrator-card" key={orchestrator.orchestrator_key}>
+                                  <div className="orchestrator-card-heading">
+                                    <div>
+                                      <strong>{orchestrator.display_name}</strong>
+                                      <p>{orchestrator.description}</p>
+                                    </div>
+                                    <Button type="primary" size="small" loading={busy} onClick={() => startOrchestration(orchestrator)}>
+                                      发起编排
+                                    </Button>
+                                  </div>
+                                  <div className="orchestrator-members">
+                                    {orchestrator.members.map((member) => (
+                                      <div className="orchestrator-member" key={member.agent_key}>
+                                        <Badge status="processing" />
+                                        <span>{member.sequence}. {member.display_name}</span>
+                                        <div>
+                                          {member.tool_bindings.map((binding) => (
+                                            <Tag color={binding.requires_human_confirmation ? 'orange' : 'default'} key={binding.tool_name}>
+                                              {binding.tool_name}
+                                            </Tag>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </article>
+                              ))}
+                            </div>
+                            {selectedOrchestrationRun && (
+                              <div className="orchestration-run-panel">
+                                <div className="section-subtitle">当前编排：{selectedOrchestrationRun.title}</div>
+                                <Space wrap>
+                                  <Tag color={selectedOrchestrationRun.status === 'succeeded' ? 'green' : selectedOrchestrationRun.status === 'waiting_approval' ? 'orange' : 'blue'}>
+                                    {selectedOrchestrationRun.status}
+                                  </Tag>
+                                  <span>{String(selectedOrchestrationRun.final_result.message ?? '')}</span>
+                                </Space>
+                                <div className="orchestration-step-list">
+                                  {selectedOrchestrationRun.steps.map((step) => (
+                                    <div className="orchestration-step" key={step.step_id}>
+                                      <Tag color={step.status === 'succeeded' ? 'green' : step.status === 'waiting_approval' ? 'orange' : step.status === 'rejected' ? 'red' : 'default'}>
+                                        {step.status}
+                                      </Tag>
+                                      <strong>{step.sequence}. {step.display_name}</strong>
+                                      <span>{step.tool_names.join('、') || '无工具'}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                                {selectedOrchestrationRun.approvals.filter((approval) => approval.status === 'pending').map((approval) => (
+                                  <div className="orchestration-approval" key={approval.approval_request_id}>
+                                    <ShieldCheck size={16} />
+                                    <span>“{approval.tool_name}” 为 {approval.risk_level} 风险操作，需人工审批。</span>
+                                    <Button size="small" type="primary" onClick={() => decideOrchestrationApproval(approval.approval_request_id, true)}>批准 dry-run</Button>
+                                    <Button size="small" danger onClick={() => decideOrchestrationApproval(approval.approval_request_id, false)}>拒绝</Button>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </section>
                           <section className="surface">
                             <div className="section-title section-title-row">
                               <span>智能体与模型 API 配置</span>

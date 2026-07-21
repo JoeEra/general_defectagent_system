@@ -316,6 +316,57 @@ class AgentTaskModel(TimestampMixin, Base):
     error: Mapped[str | None] = mapped_column(Text)
 
 
+class OrchestrationRunModel(Base):
+    __tablename__ = "orchestration_runs"
+
+    orchestration_run_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    project_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    orchestrator_key: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    user_requirement: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    status: Mapped[str] = mapped_column(String(64), default="pending", nullable=False, index=True)
+    context: Mapped[JsonDict] = mapped_column(JSON, default=dict, nullable=False)
+    final_result: Mapped[JsonDict] = mapped_column(JSON, default=dict, nullable=False)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class OrchestrationStepModel(Base):
+    __tablename__ = "orchestration_steps"
+
+    step_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    orchestration_run_id: Mapped[str] = mapped_column(
+        ForeignKey("orchestration_runs.orchestration_run_id"), index=True, nullable=False
+    )
+    agent_key: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    display_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(64), default="pending", nullable=False, index=True)
+    tool_names: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    result: Mapped[JsonDict] = mapped_column(JSON, default=dict, nullable=False)
+    error: Mapped[str | None] = mapped_column(Text)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ApprovalRequestModel(Base):
+    __tablename__ = "approval_requests"
+
+    approval_request_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    orchestration_run_id: Mapped[str] = mapped_column(
+        ForeignKey("orchestration_runs.orchestration_run_id"), index=True, nullable=False
+    )
+    step_id: Mapped[str] = mapped_column(ForeignKey("orchestration_steps.step_id"), index=True, nullable=False)
+    tool_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    risk_level: Mapped[str] = mapped_column(String(32), default="high", nullable=False)
+    status: Mapped[str] = mapped_column(String(64), default="pending", nullable=False, index=True)
+    payload: Mapped[JsonDict] = mapped_column(JSON, default=dict, nullable=False)
+    decision_note: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class ToolCallLogModel(Base):
     __tablename__ = "tool_call_logs"
 

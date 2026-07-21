@@ -30,6 +30,7 @@ from app.db.models import (
     AgentRunModel,
     AgentSettingModel,
     AgentTaskModel,
+    ApprovalRequestModel,
     AuditLogModel,
     DatasetValidationReportModel,
     DatasetVersionModel,
@@ -41,6 +42,8 @@ from app.db.models import (
     MemoryItemModel,
     ModelAssetTaskModel,
     ModelVersionModel,
+    OrchestrationRunModel,
+    OrchestrationStepModel,
     ProjectModel,
     ReportJobModel,
     ReviewDecisionModel,
@@ -67,6 +70,7 @@ from app.schemas.enums import (
 )
 from app.schemas.agent import (
     AgentChatRequest,
+    AgentManagementExportItem,
     AgentRun,
     AgentSetting,
     AgentRuntimeStatus,
@@ -74,6 +78,14 @@ from app.schemas.agent import (
     AgentTask,
     AgentTaskRequest,
     AgentToolSpec,
+    AgentToolBinding,
+    ApprovalDecisionRequest,
+    ApprovalRequest,
+    OrchestrationRun,
+    OrchestrationRunRequest,
+    OrchestrationStep,
+    OrchestratorDefinition,
+    OrchestratorMember,
     AgentTraceSummary,
     LLMProviderConfig,
     LLMProviderConfigCreate,
@@ -127,6 +139,11 @@ from app.services.routing_service import routing_service
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 
 AGENT_SETTING_DEFAULTS: dict[str, dict[str, str]] = {
+    "training_intake_agent": {
+        "display_name": "训练任务受理智能体",
+        "description": "澄清训练目标、补齐项目上下文，并把任务交给训练编排链路。",
+        "system_prompt": "你是训练任务受理智能体。请澄清工业质检训练目标、数据范围、资源约束和验收指标。",
+    },
     "training_plan_agent": {
         "display_name": "训练方案生成智能体",
         "description": "根据数据集体检、任务类型和资源条件生成小模型训练方案。",
@@ -136,6 +153,21 @@ AGENT_SETTING_DEFAULTS: dict[str, dict[str, str]] = {
         "display_name": "模型训练智能体（小模型）",
         "description": "评估小模型训练环境、启动训练、解释训练失败原因和评估结果。",
         "system_prompt": "你是小模型训练智能体。请围绕训练环境、显存占用、训练参数、进度、准确率、召回率和失败恢复给出工程化建议。",
+    },
+    "model_evaluation_registry_agent": {
+        "display_name": "评估与模型注册智能体",
+        "description": "汇总训练指标，生成候选模型注册和阶段晋级建议。",
+        "system_prompt": "你是模型评估与注册智能体。请基于评估指标、风险和验收标准给出模型注册与晋级建议。",
+    },
+    "inference_router_agent": {
+        "display_name": "推理路由智能体",
+        "description": "选择可用模型和阈值策略，创建批量推理和复审候选。",
+        "system_prompt": "你是推理路由智能体。请根据模型阶段、阈值策略和风险选择可追溯的推理路径。",
+    },
+    "review_agent": {
+        "display_name": "复审智能体",
+        "description": "组织人工复审、处理复审结论，并保持审计可追溯。",
+        "system_prompt": "你是复审智能体。请只依据证据提出复审建议，并将最终高风险决定交由人工确认。",
     },
     "dataset_config_agent": {
         "display_name": "数据集配置方案智能体",
@@ -300,6 +332,28 @@ AGENT_TOOL_REGISTRY: list[dict[str, Any]] = [
         "input_schema": {"project_id": "str", "report_type": "str", "allow_rule_fallback": "bool"},
         "output_schema": {"report_job_id": "str", "artifact_uri": "str"},
         "risk_level": "medium",
+        "mcp_ready": True,
+    },
+    {
+        "name": "model.evaluate_and_register",
+        "display_name": "评估并注册候选模型",
+        "description": "汇总训练指标并将符合条件的模型注册为候选版本；模型阶段变更须审批。",
+        "category": "model_registry",
+        "endpoint": "POST /api/v1/models/import",
+        "input_schema": {"project_id": "str", "training_run_id": "str"},
+        "output_schema": {"model_version_id": "str", "stage": "candidate"},
+        "requires_human_confirmation": True,
+        "risk_level": "high",
+    },
+    {
+        "name": "inference.inspect_results",
+        "display_name": "读取识别结果与风险队列",
+        "description": "读取批量推理结果、风险分数和待复审队列，用于视觉专家分析和报告。",
+        "category": "inference",
+        "endpoint": "GET /api/v1/inference/jobs/{inference_job_id}/results",
+        "input_schema": {"inference_job_id": "str"},
+        "output_schema": {"results": "list", "review_candidates": "int"},
+        "risk_level": "low",
         "mcp_ready": True,
     },
 ]
@@ -4710,6 +4764,53 @@ class AgentSettingRepository:
     def list_statuses(self) -> list[AgentRuntimeStatus]:
         return [self.status(agent_key) for agent_key in AGENT_SETTING_DEFAULTS]
 
+    def management_export(self) -> list[AgentManagementExportItem]:
+        return [self._management_export_item(agent_key) for agent_key in AGENT_SETTING_DEFAULTS]
+
+    def _management_export_item(self, agent_key: str) -> AgentManagementExportItem:
+        setting = self.get(agent_key)
+        status = self.status(agent_key)
+        suggested_status = "running"
+        if status.status in {"disabled", "not_configured"}:
+            suggested_status = status.status
+        task_type = self._management_task_type(agent_key)
+        return AgentManagementExportItem(
+            agent_key=agent_key,
+            agent_name=setting.display_name,
+            description=setting.description,
+            default_parameters={
+                "runtime_type": setting.runtime_type,
+                "temperature": "由所绑定模型 API 配置决定",
+                "allow_rule_fallback": False,
+                "task_type": task_type,
+                "business_endpoint": self._management_business_endpoint(agent_key),
+            },
+            api_endpoint="{BACKEND_BASE_URL}/api/v1/agents/tasks",
+            suggested_initial_status=suggested_status,
+        )
+
+    def _management_task_type(self, agent_key: str) -> str:
+        return {
+            "training_plan_agent": "training_plan",
+            "big_model_plan_agent": "big_model_plan",
+            "vision_expert_agent": "vision_expert_review",
+            "report_agent": "task_report",
+        }.get(agent_key, "")
+
+    def _management_business_endpoint(self, agent_key: str) -> str:
+        return {
+            "training_plan_agent": "POST {BACKEND_BASE_URL}/api/v1/agents/tasks",
+            "small_model_training_agent": "POST {BACKEND_BASE_URL}/api/v1/training/environment-check; POST {BACKEND_BASE_URL}/api/v1/training/runs",
+            "dataset_config_agent": "POST {BACKEND_BASE_URL}/api/v1/datasets/{dataset_version_id}/config-plan",
+            "big_model_plan_agent": "POST {BACKEND_BASE_URL}/api/v1/agents/tasks; POST {BACKEND_BASE_URL}/api/v1/training/big-model-plan",
+            "model_pull_agent": "POST {BACKEND_BASE_URL}/api/v1/training/model-tasks",
+            "model_finetune_agent": "POST {BACKEND_BASE_URL}/api/v1/training/prepare-finetune-package; POST {BACKEND_BASE_URL}/api/v1/training/model-tasks",
+            "vision_expert_agent": "POST {BACKEND_BASE_URL}/api/v1/agents/tasks",
+            "report_agent": "POST {BACKEND_BASE_URL}/api/v1/reports",
+            "review_reflection_agent": "POST {BACKEND_BASE_URL}/api/v1/review/tasks/{review_task_id}/decision",
+            "experience_management_agent": "POST {BACKEND_BASE_URL}/api/v1/memory/search",
+        }.get(agent_key, "POST {BACKEND_BASE_URL}/api/v1/agents/tasks")
+
     def _status_from_schema(self, setting: AgentSetting) -> AgentRuntimeStatus:
         status = "ready"
         message = "智能体已启用。"
@@ -5230,6 +5331,263 @@ class AgentToolRegistryRepository:
             if row["name"] == name:
                 return AgentToolSpec(**row)
         raise NotFoundError("AgentTool", name)
+
+
+ORCHESTRATOR_DEFINITIONS: dict[str, dict[str, Any]] = {
+    "training_orchestrator": {
+        "display_name": "训练编排智能体",
+        "description": "将数据准入、训练规划、训练执行、评估和模型注册组织为可审计的训练闭环。",
+        "purpose": "从数据接入推进到候选模型注册。",
+        "members": [
+            ("training_intake_agent", "训练任务受理智能体", "澄清训练目标、资源和验收标准。", ["project.create"]),
+            ("dataset_config_agent", "数据管家与配置智能体", "完成数据体检、划分和增强方案。", ["dataset.validate", "dataset.generate_config_plan"]),
+            ("training_plan_agent", "训练规划智能体", "生成模型、参数和评估计划。", ["training.generate_small_model_plan"]),
+            ("small_model_training_agent", "小模型训练智能体", "启动训练并监控任务状态。", ["training.start_small_model_run"]),
+            ("model_pull_agent", "模型资产智能体", "准备基础模型下载或微调实验包。", ["model.download_foundation_model", "model.prepare_finetune_package"]),
+            ("model_evaluation_registry_agent", "评估与模型注册智能体", "评估结果并注册候选模型。", ["model.evaluate_and_register"]),
+        ],
+    },
+    "inspection_report_orchestrator": {
+        "display_name": "识别报告智能体",
+        "description": "将模型识别、视觉分析、人工复审、经验沉淀和报告生成组织为质检闭环。",
+        "purpose": "从批量识别推进到可追溯质量报告。",
+        "members": [
+            ("inference_router_agent", "推理路由智能体", "选择模型与阈值策略，创建识别任务。", ["inference.create_job"]),
+            ("vision_expert_agent", "视觉专家智能体", "分析缺陷依据、混淆类别和风险。", ["inference.inspect_results"]),
+            ("review_agent", "复审智能体", "组织人工复审并记录最终决策。", ["review.decide_task"]),
+            ("review_reflection_agent", "反思与记忆智能体", "从人工纠错中提炼可复用经验。", ["memory.search"]),
+            ("report_agent", "报告生成智能体", "汇总事实、复审与记忆，生成质量报告。", ["report.generate"]),
+        ],
+    },
+}
+
+
+class OrchestrationRepository:
+    """Two top-level, deterministic orchestration workflows for the platform dry-run mode."""
+
+    def __init__(self, session: Session) -> None:
+        self.session = session
+        self.audit = AuditRepository(session)
+        self.tool_registry = AgentToolRegistryRepository()
+
+    def list_definitions(self) -> list[OrchestratorDefinition]:
+        return [self.get_definition(key) for key in ORCHESTRATOR_DEFINITIONS]
+
+    def get_definition(self, orchestrator_key: str) -> OrchestratorDefinition:
+        definition = ORCHESTRATOR_DEFINITIONS.get(orchestrator_key)
+        if not definition:
+            raise NotFoundError("OrchestratorDefinition", orchestrator_key)
+        return OrchestratorDefinition(
+            orchestrator_key=orchestrator_key,
+            display_name=definition["display_name"],
+            description=definition["description"],
+            purpose=definition["purpose"],
+            members=[
+                OrchestratorMember(
+                    agent_key=agent_key,
+                    display_name=display_name,
+                    description=description,
+                    sequence=index,
+                    tool_bindings=[self._binding(agent_key, tool_name) for tool_name in tool_names],
+                )
+                for index, (agent_key, display_name, description, tool_names) in enumerate(definition["members"], start=1)
+            ],
+        )
+
+    def start(self, request: OrchestrationRunRequest) -> OrchestrationRun:
+        definition = self.get_definition(request.orchestrator_key)
+        if request.project_id and not self.session.get(ProjectModel, request.project_id):
+            raise NotFoundError("Project", request.project_id)
+        title = request.title.strip() or f"{definition.display_name}任务"
+        run = OrchestrationRunModel(
+            orchestration_run_id=new_id("orch"),
+            project_id=request.project_id,
+            orchestrator_key=request.orchestrator_key,
+            title=title,
+            user_requirement=request.user_requirement.strip(),
+            status="running",
+            context=request.context,
+            final_result={},
+        )
+        self.session.add(run)
+        self.session.flush()
+        for member in definition.members:
+            self.session.add(
+                OrchestrationStepModel(
+                    step_id=new_id("ostep"),
+                    orchestration_run_id=run.orchestration_run_id,
+                    agent_key=member.agent_key,
+                    display_name=member.display_name,
+                    sequence=member.sequence,
+                    status="pending",
+                    tool_names=[binding.tool_name for binding in member.tool_bindings],
+                )
+            )
+        self.session.flush()
+        self._advance(run)
+        self.audit.record(
+            action="start_orchestration",
+            resource_type="orchestration_run",
+            resource_id=run.orchestration_run_id,
+            payload=request.model_dump(mode="json"),
+        )
+        self.session.commit()
+        return self.get(run.orchestration_run_id)
+
+    def decide_approval(self, approval_request_id: str, request: ApprovalDecisionRequest) -> OrchestrationRun:
+        approval = self.session.get(ApprovalRequestModel, approval_request_id)
+        if not approval:
+            raise NotFoundError("ApprovalRequest", approval_request_id)
+        if approval.status != "pending":
+            raise ValidationError("该审批已处理，不能重复提交。")
+        run = self.session.get(OrchestrationRunModel, approval.orchestration_run_id)
+        if not run:
+            raise NotFoundError("OrchestrationRun", approval.orchestration_run_id)
+        step = self.session.get(OrchestrationStepModel, approval.step_id)
+        if not step:
+            raise NotFoundError("OrchestrationStep", approval.step_id)
+        approval.status = "approved" if request.approved else "rejected"
+        approval.decision_note = request.decision_note.strip()
+        approval.decided_at = utc_now()
+        if request.approved:
+            step.status = "succeeded"
+            step.result = {
+                "mode": "dry_run",
+                "tool": approval.tool_name,
+                "message": "人工审批已通过；默认 dry-run 模式仅记录编排结果，不会启动真实高风险操作。",
+            }
+            step.completed_at = utc_now()
+            run.status = "running"
+            self._advance(run)
+        else:
+            step.status = "rejected"
+            step.result = {"message": "人工拒绝了此高风险步骤。"}
+            step.completed_at = utc_now()
+            run.status = "cancelled"
+            run.completed_at = utc_now()
+            run.final_result = {"message": "编排因审批被拒绝而停止。", "rejected_tool": approval.tool_name}
+        self.audit.record(
+            action="decide_orchestration_approval",
+            resource_type="approval_request",
+            resource_id=approval_request_id,
+            payload=request.model_dump(mode="json"),
+        )
+        self.session.commit()
+        return self.get(run.orchestration_run_id)
+
+    def list(self, project_id: str | None = None) -> list[OrchestrationRun]:
+        stmt = select(OrchestrationRunModel).order_by(OrchestrationRunModel.created_at.desc())
+        if project_id:
+            stmt = stmt.where(OrchestrationRunModel.project_id == project_id)
+        return [self._to_schema(row) for row in self.session.scalars(stmt).all()]
+
+    def get(self, orchestration_run_id: str) -> OrchestrationRun:
+        run = self.session.get(OrchestrationRunModel, orchestration_run_id)
+        if not run:
+            raise NotFoundError("OrchestrationRun", orchestration_run_id)
+        return self._to_schema(run)
+
+    def _advance(self, run: OrchestrationRunModel) -> None:
+        steps = self.session.scalars(
+            select(OrchestrationStepModel)
+            .where(OrchestrationStepModel.orchestration_run_id == run.orchestration_run_id)
+            .order_by(OrchestrationStepModel.sequence.asc())
+        ).all()
+        for step in steps:
+            if step.status != "pending":
+                continue
+            step.started_at = utc_now()
+            high_risk_tool = next((name for name in step.tool_names if self.tool_registry.get(name).requires_human_confirmation), None)
+            if high_risk_tool:
+                step.status = "waiting_approval"
+                self.session.add(
+                    ApprovalRequestModel(
+                        approval_request_id=new_id("approval"),
+                        orchestration_run_id=run.orchestration_run_id,
+                        step_id=step.step_id,
+                        tool_name=high_risk_tool,
+                        risk_level=self.tool_registry.get(high_risk_tool).risk_level,
+                        status="pending",
+                        payload={"project_id": run.project_id, "context": run.context},
+                    )
+                )
+                run.status = "waiting_approval"
+                run.final_result = {"message": f"等待人工审批：{step.display_name}。", "pending_tool": high_risk_tool}
+                return
+            step.status = "succeeded"
+            step.completed_at = utc_now()
+            step.result = {
+                "mode": "dry_run",
+                "tools": step.tool_names,
+                "message": "已完成编排准备与上下文校验；真实业务调用由后续执行器按授权开关接管。",
+            }
+        run.status = "succeeded"
+        run.completed_at = utc_now()
+        run.final_result = {"message": "编排流程已完成。", "mode": "dry_run"}
+
+    def _binding(self, agent_key: str, tool_name: str) -> AgentToolBinding:
+        tool = self.tool_registry.get(tool_name)
+        return AgentToolBinding(
+            agent_key=agent_key,
+            tool_name=tool_name,
+            risk_level=tool.risk_level,
+            requires_human_confirmation=tool.requires_human_confirmation,
+        )
+
+    def _to_schema(self, run: OrchestrationRunModel) -> OrchestrationRun:
+        steps = self.session.scalars(
+            select(OrchestrationStepModel)
+            .where(OrchestrationStepModel.orchestration_run_id == run.orchestration_run_id)
+            .order_by(OrchestrationStepModel.sequence.asc())
+        ).all()
+        approvals = self.session.scalars(
+            select(ApprovalRequestModel)
+            .where(ApprovalRequestModel.orchestration_run_id == run.orchestration_run_id)
+            .order_by(ApprovalRequestModel.requested_at.asc())
+        ).all()
+        return OrchestrationRun(
+            orchestration_run_id=run.orchestration_run_id,
+            project_id=run.project_id,
+            orchestrator_key=run.orchestrator_key,
+            title=run.title,
+            user_requirement=run.user_requirement,
+            status=run.status,
+            context=run.context,
+            steps=[
+                OrchestrationStep(
+                    step_id=step.step_id,
+                    agent_key=step.agent_key,
+                    display_name=step.display_name,
+                    sequence=step.sequence,
+                    status=step.status,
+                    tool_names=step.tool_names,
+                    result=step.result,
+                    error=step.error,
+                    started_at=step.started_at,
+                    completed_at=step.completed_at,
+                )
+                for step in steps
+            ],
+            approvals=[
+                ApprovalRequest(
+                    approval_request_id=item.approval_request_id,
+                    orchestration_run_id=item.orchestration_run_id,
+                    step_id=item.step_id,
+                    tool_name=item.tool_name,
+                    risk_level=item.risk_level,
+                    status=item.status,
+                    payload=item.payload,
+                    decision_note=item.decision_note,
+                    requested_at=item.requested_at,
+                    decided_at=item.decided_at,
+                )
+                for item in approvals
+            ],
+            final_result=run.final_result,
+            error=run.error,
+            created_at=run.created_at,
+            completed_at=run.completed_at,
+        )
 
 
 class AgentRepository:

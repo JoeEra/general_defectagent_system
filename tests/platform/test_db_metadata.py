@@ -17,6 +17,9 @@ def test_db_metadata_contains_core_tables() -> None:
         "report_jobs",
         "agent_runs",
         "tool_call_logs",
+        "orchestration_runs",
+        "orchestration_steps",
+        "approval_requests",
         "audit_logs",
     }
     assert expected.issubset(set(Base.metadata.tables))

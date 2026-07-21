@@ -74,12 +74,22 @@
 - `POST /agents/tasks`
 - `GET /agents/tasks`
 - `GET /agents/tasks/{task_id}`
+- `GET /agents/management-export`
+- `GET /agents/orchestrators`
+- `GET /agents/orchestrators/{orchestrator_key}`
+- `POST /agents/orchestrations`
+- `GET /agents/orchestrations`
+- `GET /agents/orchestrations/{orchestration_run_id}`
+- `POST /agents/orchestrations/approvals/{approval_request_id}`
 - `GET /agents/tools`
 - `GET /agents/tools/{tool_name}`
+- `GET /agents/runs`
 - `GET /agents/runs/{agent_run_id}`
 - `GET /agents/runs/{agent_run_id}/trace`
 - `GET /audit/logs`
 
 智能体聊天已接入数据库版 `AgentRepository`。模型 API 配置支持 DeepSeek、Qwen、GPT/OpenAI 和 OpenAI-compatible 服务，列表会展示额度估算；任务编排支持任务报告、方案安排、视觉专家评审、训练方案和大模型微调方案。未开启真实 LLM 或 API 不可用时会回退本地规则。
 
-`/agents/tools` 提供标准化 Agent Tool Registry，返回每个工具的名称、输入输出 schema、风险等级、是否需要人工确认、是否启动长任务和对应内部 API。`/agents/runs/{agent_run_id}/trace` 提供智能体运行 trace，便于回看意图、计划、工具调用参数、工具结果和最终响应。
+`/agents/tools` 提供标准化 Agent Tool Registry，返回每个工具的名称、输入输出 schema、风险等级、是否需要人工确认、是否启动长任务和对应内部 API。`/agents/runs` 可按 `project_id` 查询智能体运行历史，`/agents/runs/{agent_run_id}/trace` 提供智能体运行 trace，便于回看意图、计划、工具调用参数、工具结果和最终响应。
+
+`/agents/management-export` 面向外部智能体管理平台，按登记格式导出系统必备智能体名称、版本、类型、描述、Prompt 维护方式、主调用 Endpoint、认证方式和建议初始状态。敏感字段只返回 `${AGENT_PLATFORM_TOKEN}` 等占位符，不返回真实密钥。

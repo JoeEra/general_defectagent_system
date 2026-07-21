@@ -9,10 +9,12 @@ from app.db.repositories import (
     AgentTaskRepository,
     AgentToolRegistryRepository,
     LLMProviderConfigRepository,
+    OrchestrationRepository,
 )
 from app.db.session import get_db
 from app.schemas.agent import (
     AgentChatRequest,
+    AgentManagementExportItem,
     AgentRun,
     AgentRuntimeStatus,
     AgentSetting,
@@ -20,6 +22,10 @@ from app.schemas.agent import (
     AgentTask,
     AgentTaskRequest,
     AgentToolSpec,
+    ApprovalDecisionRequest,
+    OrchestrationRun,
+    OrchestrationRunRequest,
+    OrchestratorDefinition,
     AgentTraceSummary,
     LLMProviderConfig,
     LLMProviderConfigCreate,
@@ -29,6 +35,40 @@ from app.schemas.agent import (
 )
 
 router = APIRouter()
+
+
+@router.get("/orchestrators", response_model=list[OrchestratorDefinition])
+def list_orchestrators(db: Session = Depends(get_db)) -> list[OrchestratorDefinition]:
+    return OrchestrationRepository(db).list_definitions()
+
+
+@router.get("/orchestrators/{orchestrator_key}", response_model=OrchestratorDefinition)
+def get_orchestrator(orchestrator_key: str, db: Session = Depends(get_db)) -> OrchestratorDefinition:
+    return OrchestrationRepository(db).get_definition(orchestrator_key)
+
+
+@router.post("/orchestrations", response_model=OrchestrationRun)
+def start_orchestration(request: OrchestrationRunRequest, db: Session = Depends(get_db)) -> OrchestrationRun:
+    return OrchestrationRepository(db).start(request)
+
+
+@router.get("/orchestrations", response_model=list[OrchestrationRun])
+def list_orchestrations(project_id: str | None = None, db: Session = Depends(get_db)) -> list[OrchestrationRun]:
+    return OrchestrationRepository(db).list(project_id)
+
+
+@router.get("/orchestrations/{orchestration_run_id}", response_model=OrchestrationRun)
+def get_orchestration(orchestration_run_id: str, db: Session = Depends(get_db)) -> OrchestrationRun:
+    return OrchestrationRepository(db).get(orchestration_run_id)
+
+
+@router.post("/orchestrations/approvals/{approval_request_id}", response_model=OrchestrationRun)
+def decide_orchestration_approval(
+    approval_request_id: str,
+    request: ApprovalDecisionRequest,
+    db: Session = Depends(get_db),
+) -> OrchestrationRun:
+    return OrchestrationRepository(db).decide_approval(approval_request_id, request)
 
 
 @router.post("/chat", response_model=AgentRun)
@@ -79,6 +119,11 @@ def list_agent_statuses(db: Session = Depends(get_db)) -> list[AgentRuntimeStatu
     return AgentSettingRepository(db).list_statuses()
 
 
+@router.get("/management-export", response_model=list[AgentManagementExportItem])
+def export_agent_management_info(db: Session = Depends(get_db)) -> list[AgentManagementExportItem]:
+    return AgentSettingRepository(db).management_export()
+
+
 @router.get("/settings/{agent_key}/status", response_model=AgentRuntimeStatus)
 def get_agent_status(agent_key: str, db: Session = Depends(get_db)) -> AgentRuntimeStatus:
     return AgentSettingRepository(db).status(agent_key)
@@ -116,6 +161,11 @@ def list_agent_tasks(project_id: str | None = None, db: Session = Depends(get_db
 @router.get("/tasks/{task_id}", response_model=AgentTask)
 def get_agent_task(task_id: str, db: Session = Depends(get_db)) -> AgentTask:
     return AgentTaskRepository(db).get(task_id)
+
+
+@router.get("/runs", response_model=list[AgentRun])
+def list_agent_runs(project_id: str | None = None, db: Session = Depends(get_db)) -> list[AgentRun]:
+    return AgentRepository(db).list(project_id)
 
 
 @router.get("/runs/{agent_run_id}", response_model=AgentRun)

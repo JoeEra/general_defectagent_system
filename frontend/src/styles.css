@@ -476,11 +476,294 @@ body {
   grid-column: 1 / -1;
 }
 
+.orchestration-wide {
+  border-color: #c7d9f8;
+  background: linear-gradient(135deg, #f8fbff 0%, #ffffff 68%);
+}
+
+/* The former card is retained as a compatibility view in the configuration tab;
+   the primary workflow now lives in the dedicated orchestration workbench. */
+.agent-grid > .orchestration-wide {
+  display: none;
+}
+
+.orchestration-workbench {
+  display: grid;
+  gap: 14px;
+}
+
+.orchestration-hero {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 22px;
+  color: #eff6ff;
+  border-radius: 12px;
+  background: radial-gradient(circle at right top, #315b9b 0, #17345e 46%, #10233f 100%);
+}
+
+.orchestration-hero .ant-typography {
+  color: inherit;
+  margin: 8px 0 4px;
+}
+
+.orchestration-hero .ant-typography.ant-typography-secondary {
+  color: #cbd9ed;
+}
+
+.orchestration-hero-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 460px;
+}
+
+.orchestration-hero-actions .ant-btn-default {
+  color: #eff6ff;
+  border-color: #7598ce;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.orchestration-canvas {
+  overflow: hidden;
+}
+
+.orchestration-caption {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.agent-flow-canvas {
+  display: flex;
+  align-items: stretch;
+  overflow-x: auto;
+  padding: 8px 2px 12px;
+}
+
+.agent-flow-node-wrap {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+.agent-flow-node {
+  position: relative;
+  width: 210px;
+  min-height: 154px;
+  padding: 28px 12px 12px;
+  text-align: left;
+  color: #334155;
+  border: 1px solid #dbe4f0;
+  border-radius: 10px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.agent-flow-node:hover {
+  border-color: #4f7fc2;
+  box-shadow: 0 6px 16px rgba(30, 64, 111, 0.12);
+}
+
+.agent-flow-node strong,
+.agent-flow-node small {
+  display: block;
+}
+
+.agent-flow-node strong {
+  color: #172033;
+  font-size: 13px;
+}
+
+.agent-flow-node small {
+  margin-top: 4px;
+  color: #64748b;
+  font-size: 11px;
+}
+
+.agent-flow-node.waiting_approval {
+  border-color: #f1b968;
+  background: #fffaf0;
+}
+
+.agent-flow-node.succeeded {
+  border-color: #84c79b;
+  background: #f6fff8;
+}
+
+.agent-flow-number {
+  position: absolute;
+  top: 9px;
+  left: 10px;
+  display: grid;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  color: #fff;
+  border-radius: 50%;
+  background: #3466a8;
+  font-size: 11px;
+}
+
+.agent-flow-tools {
+  margin-top: 9px;
+}
+
+.agent-flow-tools .ant-tag {
+  max-width: 182px;
+  margin: 2px 3px 2px 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  white-space: nowrap;
+  font-size: 10px;
+}
+
+.agent-flow-arrow {
+  min-width: 36px;
+  color: #7091bf;
+  text-align: center;
+  font-size: 24px;
+}
+
+.orchestration-detail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(290px, 0.55fr);
+  gap: 14px;
+}
+
+.orchestration-result-message {
+  margin: 10px 0;
+  color: #475569;
+  font-size: 13px;
+}
+
+.orchestration-side-panel .orchestration-approval {
+  margin: 0 0 9px;
+}
+
+.orchestrator-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.orchestrator-card {
+  border: 1px solid #dce5f2;
+  border-radius: 10px;
+  padding: 14px;
+  background: #fff;
+}
+
+.orchestrator-card-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.orchestrator-card-heading strong {
+  color: #172033;
+}
+
+.orchestrator-card-heading p {
+  margin: 5px 0 10px;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.orchestrator-members {
+  display: grid;
+  gap: 8px;
+}
+
+.orchestrator-member {
+  display: grid;
+  grid-template-columns: auto minmax(120px, 0.8fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: 7px;
+  color: #475569;
+  font-size: 12px;
+}
+
+.orchestrator-member .ant-tag {
+  margin: 1px 3px 1px 0;
+  font-size: 11px;
+}
+
+.orchestration-run-panel {
+  margin-top: 14px;
+  padding-top: 2px;
+}
+
+.orchestration-step-list {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.orchestration-step {
+  display: grid;
+  grid-template-columns: auto minmax(150px, 0.7fr) minmax(0, 1.3fr);
+  gap: 8px;
+  align-items: center;
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.orchestration-step strong {
+  color: #334155;
+}
+
+.orchestration-approval {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 9px;
+  color: #8a5a00;
+  background: #fff8e1;
+  border: 1px solid #ffe3a3;
+  border-radius: 7px;
+  font-size: 12px;
+}
+
 .split .narrow {
   min-width: 360px;
 }
 
 @media (max-width: 900px) {
+  .orchestration-hero,
+  .orchestration-detail-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .orchestration-hero {
+    display: grid;
+  }
+
+  .orchestration-hero-actions {
+    justify-content: flex-start;
+    max-width: none;
+  }
+
+  .orchestrator-card-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .orchestrator-member,
+  .orchestration-step {
+    grid-template-columns: 1fr;
+    gap: 3px;
+  }
+
   .training-run-card {
     grid-template-columns: 1fr;
     align-items: stretch;
