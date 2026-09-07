@@ -10,6 +10,8 @@
 
 优先交付可运行、可测试、可扩展的工程骨架。真实 YOLO 训练、真实大模型调用、真实 ONNX/PyTorch 推理必须通过插件或配置启用；默认开发和测试使用 dry-run、mock worker 和 tiny fixture。
 
+当用户要求“自主开发”“今晚自动开发”“继续下一阶段”或类似长期推进任务时，必须读取 `skills/autonomous-defect-agent-development/SKILL.md`，并按其中的阶段路线、安全边界、测试和进度报告要求执行。
+
 ## 技术栈约定
 
 - Backend: Python 3.11+、FastAPI、Pydantic v2、SQLAlchemy 2.x/Alembic 预留、PostgreSQL/SQLite 预留、Celery 预留、对象存储/向量数据库/MLflow 预留。

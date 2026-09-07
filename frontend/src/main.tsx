@@ -51,6 +51,8 @@ import { createRoot } from 'react-dom/client'
 import { apiDelete, apiGet, apiPost, apiPostFormWithProgress, apiPut } from './api/client'
 import './styles.css'
 
+const FILE_UPLOAD_TIMEOUT_MS = Math.max(10_000, Number(import.meta.env.VITE_UPLOAD_FILE_TIMEOUT_MS) || 120_000)
+
 type LabelMapping = {
   name: string
   code: string
@@ -100,7 +102,32 @@ type DatasetUploadResponse = {
   total_bytes: number
 }
 
-type DatasetUploadStatus = 'idle' | 'uploading' | 'paused' | 'checking' | 'done'
+type DatasetIntakeOption = {
+  option_id: string
+  title: string
+  summary: string
+  task_type: string
+  label_mode: 'directory_name' | 'label_code'
+  confidence: number
+  recommended: boolean
+  labels: string[]
+  label_map: LabelMapping[]
+  reasons: string[]
+}
+
+type DatasetIntakeAnalysis = {
+  source_uri: string
+  file_count: number
+  total_bytes: number
+  status: string
+  source: string
+  detected_structure: string
+  evidence: string[]
+  warnings: string[]
+  options: DatasetIntakeOption[]
+}
+
+type DatasetUploadStatus = 'idle' | 'uploading' | 'paused' | 'checking' | 'analyzing' | 'awaiting_confirmation' | 'done'
 
 type DatasetValidationReport = {
   dataset_version_id: string
@@ -116,6 +143,17 @@ type DatasetValidationReport = {
 type DatasetConfigPlan = {
   dataset_version_id: string
   project_id: string
+  status?: string
+  confidence?: number
+  decision_summary?: string
+  evidence?: string[]
+  analysis_steps?: {
+    stage: string
+    title: string
+    status: string
+    observation: string
+    conclusion: string
+  }[]
   split_strategy: Record<string, unknown>
   tier_strategy: Record<string, unknown>
   augmentation_strategy: Record<string, unknown>
@@ -169,6 +207,7 @@ type TrainingPlan = {
   export_formats: string[]
   threshold_recommendations: Record<string, number>
   risk_notes: string[]
+  source: string
   created_at: string
 }
 
@@ -334,6 +373,7 @@ type LLMConfig = {
   model_name: string
   base_url?: string
   masked_api_key: string
+  key_status: 'ready' | 'needs_key_reentry' | 'missing'
   enabled: boolean
   is_default: boolean
   monthly_budget_cny: number
@@ -372,6 +412,25 @@ type AgentRuntimeStatus = {
   local_base_url: string
   local_model_name: string
   local_model_path: string
+}
+
+type AgentSmokeTestItem = {
+  item_id: string
+  scope: 'platform' | 'agent' | 'orchestration' | 'external_model'
+  title: string
+  status: 'passed' | 'warning' | 'failed'
+  summary: string
+  runtime_source: string
+  details: string[]
+  duration_ms: number
+}
+
+type AgentSmokeTestResult = {
+  mode: 'safe' | 'external-model'
+  items: AgentSmokeTestItem[]
+  passed: number
+  warnings: number
+  failed: number
 }
 
 type AgentTask = {
@@ -499,29 +558,6 @@ const actionTitles: Record<ActionKey, string> = {
   agent: '质检智能体'
 }
 
-const datasetGuides: Record<string, { title: string; items: string[]; example: string }> = {
-  classification: {
-    title: '缺陷分类数据规范',
-    items: ['根目录下每个子目录就是一个缺陷类别。', '图片必须放在类别目录内，不能直接放在根目录。', '目录可以按中文名称命名，也可以按标签代号命名。'],
-    example: 'dataset/D01/*.jpg，dataset/D02/*.jpg，dataset/OK/*.jpg'
-  },
-  detection: {
-    title: '检测任务数据规范',
-    items: ['根目录必须包含 images 和 labels 两个目录。', 'labels 中的标注文件与图片同名，默认兼容 YOLO txt。', '缺少同名标注文件会被拦截。'],
-    example: 'dataset/images/a.jpg，dataset/labels/a.txt'
-  },
-  segmentation: {
-    title: '分割任务数据规范',
-    items: ['根目录必须包含 images 和 masks 两个目录。', 'masks 中的掩膜文件与图片同名。', '如果按类别分 mask 子目录，目录可以按中文名称或标签代号命名。'],
-    example: 'dataset/images/a.jpg，dataset/masks/a.png'
-  },
-  anomaly_detection: {
-    title: '异常检测任务数据规范',
-    items: ['必须提供正常样本目录 train/good 或 good。', '可选提供 test/good 与 test/anomaly 作为验证集。', '只提供正常样本也允许进入一类异常检测流程。'],
-    example: 'dataset/train/good/*.jpg，dataset/test/anomaly/*.jpg'
-  }
-}
-
 function nextKey(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID()
   return `label-${Date.now()}-${Math.random().toString(16).slice(2)}`
@@ -571,6 +607,7 @@ function tagColor(value: string): string {
 
 function agentStatusColor(value: string): string {
   if (value === 'ready') return 'green'
+  if (value === 'default_ready') return 'blue'
   if (value === 'fallback') return 'orange'
   if (value === 'not_configured') return 'red'
   if (value === 'disabled') return 'default'
@@ -579,10 +616,21 @@ function agentStatusColor(value: string): string {
 
 function agentStatusText(value: string): string {
   if (value === 'ready') return '可运行'
+  if (value === 'default_ready') return '默认接入'
   if (value === 'fallback') return '回退'
   if (value === 'not_configured') return '未配置'
   if (value === 'disabled') return '停用'
   return value
+}
+
+function smokeTestColor(value: AgentSmokeTestItem['status']): string {
+  if (value === 'passed') return 'green'
+  if (value === 'warning') return 'orange'
+  return 'red'
+}
+
+function smokeTestText(value: AgentSmokeTestItem['status']): string {
+  return { passed: '通过', warning: '需关注', failed: '失败' }[value]
 }
 
 function isTrainingActive(status: string): boolean {
@@ -637,12 +685,68 @@ function JsonBlock({ value }: { value: unknown }) {
   return <pre className="json-block">{formatJson(value)}</pre>
 }
 
-function Metric({ label, value, tone }: { label: string; value: ReactNode; tone?: string }) {
+function PlanSourceStatus({ source }: { source?: string }) {
+  const normalized = source?.trim()
+  if (normalized === 'local-rule') {
+    return (
+      <Tooltip title="当前结果由系统固定规则生成，并非外部模型输出。">
+        <Tag color="orange" className="plan-source-status">固定规则（非模型生成）</Tag>
+      </Tooltip>
+    )
+  }
+  if (!normalized || normalized === 'unknown' || normalized === 'system') {
+    return <Tag className="plan-source-status">来源未记录</Tag>
+  }
   return (
-    <div className={`metric ${tone ?? ''}`}>
-      <span>{label}</span>
-      <strong>{value}</strong>
-    </div>
+    <Tooltip title={`当前结果由 ${normalized} 生成。`}>
+      <Tag color="blue" className="plan-source-status">模型生成 · {normalized}</Tag>
+    </Tooltip>
+  )
+}
+
+function DatasetReasoningTrace({ plan }: { plan: DatasetConfigPlan }) {
+  const steps = plan.analysis_steps ?? []
+  const evidence = plan.evidence ?? []
+  if (!steps.length && !evidence.length && !plan.decision_summary) return null
+  return (
+    <section className="reasoning-panel" aria-label="配置方案分析过程">
+      <div className="reasoning-head">
+        <div>
+          <span className="reasoning-eyebrow"><Brain size={15} aria-hidden="true" /> 可审计分析过程</span>
+          <strong>{plan.decision_summary || '已完成数据集结构化分析'}</strong>
+        </div>
+        {typeof plan.confidence === 'number' && (
+          <div className="reasoning-confidence" aria-label={`方案置信度 ${Math.round(plan.confidence * 100)}%`}>
+            <span>置信度</span>
+            <strong>{Math.round(plan.confidence * 100)}%</strong>
+          </div>
+        )}
+      </div>
+      {evidence.length > 0 && (
+        <div className="reasoning-evidence">
+          <span>主要依据</span>
+          <div>{evidence.map((item) => <Tag key={item}>{item}</Tag>)}</div>
+        </div>
+      )}
+      {steps.length > 0 && (
+        <ol className="reasoning-steps">
+          {steps.map((step, index) => (
+            <li className={step.status === 'warning' ? 'warning' : ''} key={`${step.stage}-${index}`}>
+              <span className="reasoning-step-index" aria-hidden="true">{index + 1}</span>
+              <div>
+                <div className="reasoning-step-title">
+                  <strong>{step.title}</strong>
+                  <Tag color={step.status === 'warning' ? 'orange' : 'green'}>{step.status === 'warning' ? '需关注' : '已完成'}</Tag>
+                </div>
+                <p><span>观察</span>{step.observation}</p>
+                <p><span>结论</span>{step.conclusion}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+      <small className="reasoning-note">这里展示的是可验证的依据与决策摘要，不包含模型不可审计的内部隐藏推理。</small>
+    </section>
   )
 }
 
@@ -670,8 +774,9 @@ function ClassDistribution({ distribution }: { distribution: Record<string, numb
 function DatasetConfigPlanDetail({ plan }: { plan: DatasetConfigPlan }) {
   return (
     <Space direction="vertical" size={12} className="wide">
+      <DatasetReasoningTrace plan={plan} />
       <Descriptions bordered column={1} size="small">
-        <Descriptions.Item label="方案来源">{plan.source}</Descriptions.Item>
+        <Descriptions.Item label="生成状态"><PlanSourceStatus source={plan.source} /></Descriptions.Item>
         <Descriptions.Item label="划分策略">
           <JsonBlock value={plan.split_strategy} />
         </Descriptions.Item>
@@ -752,6 +857,7 @@ function normalizeTrainingPlanPayload(payload: Record<string, unknown>): Trainin
     export_formats: Array.isArray(plan.export_formats) ? plan.export_formats : [],
     threshold_recommendations: plan.threshold_recommendations ?? {},
     risk_notes: Array.isArray(plan.risk_notes) ? plan.risk_notes : [],
+    source: typeof plan.source === 'string' ? plan.source : 'unknown',
     created_at: String(plan.created_at ?? '')
   }
 }
@@ -796,13 +902,12 @@ function App() {
   const [inferenceUploadStage, setInferenceUploadStage] = useState('')
   const [reviewTasks, setReviewTasks] = useState<ReviewTask[]>([])
   const [memories, setMemories] = useState<MemoryItem[]>([])
-  const [memoryHits, setMemoryHits] = useState<MemoryHit[]>([])
   const [reports, setReports] = useState<ReportJob[]>([])
   const [agentRun, setAgentRun] = useState<AgentRun>()
   const [llmConfigs, setLlmConfigs] = useState<LLMConfig[]>([])
   const [agentSettings, setAgentSettings] = useState<AgentSetting[]>([])
   const [agentStatuses, setAgentStatuses] = useState<AgentRuntimeStatus[]>([])
-  const [agentTasks, setAgentTasks] = useState<AgentTask[]>([])
+  const [agentSmokeTest, setAgentSmokeTest] = useState<AgentSmokeTestResult>()
   const [agentTools, setAgentTools] = useState<AgentToolSpec[]>([])
   const [orchestrators, setOrchestrators] = useState<OrchestratorDefinition[]>([])
   const [orchestrationRuns, setOrchestrationRuns] = useState<OrchestrationRun[]>([])
@@ -813,16 +918,19 @@ function App() {
   const [action, setAction] = useState<ActionKey>()
   const [detail, setDetail] = useState<DetailState>()
   const [projectModalOpen, setProjectModalOpen] = useState(false)
-  const [datasetLabelMode, setDatasetLabelMode] = useState<'directory_name' | 'label_code'>('directory_name')
-  const [datasetUploadMode, setDatasetUploadMode] = useState<'folder' | 'zip'>('folder')
   const [datasetFiles, setDatasetFiles] = useState<File[]>([])
   const [datasetUploadProgress, setDatasetUploadProgress] = useState<number | null>(null)
   const [datasetUploadStage, setDatasetUploadStage] = useState('')
   const [datasetUploadStatus, setDatasetUploadStatus] = useState<DatasetUploadStatus>('idle')
   const [uploadedFileCount, setUploadedFileCount] = useState(0)
   const [datasetUploadId, setDatasetUploadId] = useState<string>()
+  const [datasetIntakeAnalysis, setDatasetIntakeAnalysis] = useState<DatasetIntakeAnalysis>()
+  const [selectedDatasetIntakeOptionId, setSelectedDatasetIntakeOptionId] = useState<string>()
+  const [pendingDatasetUpload, setPendingDatasetUpload] = useState<DatasetUploadResponse>()
   const [mappingDataset, setMappingDataset] = useState<DatasetVersion>()
+  const [datasetPendingDeletion, setDatasetPendingDeletion] = useState<DatasetVersion>()
   const [agentSettingProvider, setAgentSettingProvider] = useState<LLMConfig>()
+  const [agentRuntimeType, setAgentRuntimeType] = useState<'api' | 'local_fastapi' | 'local_model'>('api')
   const [editingLlmConfig, setEditingLlmConfig] = useState<LLMConfig>()
   const [labelRows, setLabelRows] = useState<LabelRow[]>(createEmptyLabelRows)
   const folderInputRef = useRef<HTMLInputElement>(null)
@@ -855,12 +963,10 @@ function App() {
   )
   const latestDataset = datasets[0]
   const latestDatasetReady = latestDataset?.status === 'validated'
-  const datasetGuide = selectedProject ? datasetGuides[selectedProject.task_type] : undefined
   const championModel = models.find((model) => model.stage === 'champion') ?? models[0]
   const candidateModels = models.filter((model) => ['candidate', 'staging', 'champion'].includes(model.stage))
   const downloadedBigModels = modelAssetTasks.filter((task) => task.task_type === 'download' && task.status === 'succeeded')
   const fineTunedBigModels = modelAssetTasks.filter((task) => task.task_type === 'finetune' && task.status === 'succeeded')
-  const pendingReviewCount = reviewTasks.filter((task) => task.status !== 'resolved').length
   const activeOrchestrator = orchestrators.find((item) => item.orchestrator_key === activeOrchestratorKey) ?? orchestrators[0]
   const activeOrchestrationRun =
     selectedOrchestrationRun?.orchestrator_key === activeOrchestrator?.orchestrator_key
@@ -1022,7 +1128,7 @@ function App() {
 
   async function loadProjectData(projectId = selectedProjectId) {
     if (!projectId) return
-    const [datasetRows, planRows, runRows, assetRows, modelRows, jobRows, taskRows, memoryRows, reportRows, llmRows, settingRows, statusRows, agentTaskRows, toolRows, orchestratorRows, orchestrationRunRows] = await Promise.all([
+    const [datasetRows, planRows, runRows, assetRows, modelRows, jobRows, taskRows, memoryRows, reportRows, llmRows, settingRows, statusRows, toolRows, orchestratorRows, orchestrationRunRows] = await Promise.all([
       apiGet<DatasetVersion[]>(`/api/v1/datasets?project_id=${projectId}`),
       apiGet<GeneratedPlan[]>(`/api/v1/training/plan-records?project_id=${projectId}`),
       apiGet<TrainingRun[]>(`/api/v1/training/runs?project_id=${projectId}`),
@@ -1035,7 +1141,6 @@ function App() {
       apiGet<LLMConfig[]>('/api/v1/agents/llm-configs'),
       apiGet<AgentSetting[]>('/api/v1/agents/settings'),
       apiGet<AgentRuntimeStatus[]>('/api/v1/agents/settings/status'),
-      apiGet<AgentTask[]>(`/api/v1/agents/tasks?project_id=${projectId}`),
       apiGet<AgentToolSpec[]>('/api/v1/agents/tools'),
       apiGet<OrchestratorDefinition[]>('/api/v1/agents/orchestrators'),
       apiGet<OrchestrationRun[]>(`/api/v1/agents/orchestrations?project_id=${projectId}`)
@@ -1052,7 +1157,6 @@ function App() {
     setLlmConfigs(llmRows)
     setAgentSettings(settingRows)
     setAgentStatuses(statusRows)
-    setAgentTasks(agentTaskRows)
     setAgentTools(toolRows)
     setOrchestrators(orchestratorRows)
     setOrchestrationRuns(orchestrationRunRows)
@@ -1117,6 +1221,9 @@ function App() {
     setDatasetUploadProgress(null)
     setDatasetUploadStage('')
     setDatasetUploadStatus('idle')
+    setDatasetIntakeAnalysis(undefined)
+    setSelectedDatasetIntakeOptionId(undefined)
+    setPendingDatasetUpload(undefined)
     uploadCursorRef.current = 0
     uploadStopModeRef.current = null
     uploadAbortRef.current = null
@@ -1128,6 +1235,9 @@ function App() {
     setDatasetUploadId(undefined)
     datasetUploadIdRef.current = undefined
     setDatasetUploadStatus('idle')
+    setDatasetIntakeAnalysis(undefined)
+    setSelectedDatasetIntakeOptionId(undefined)
+    setPendingDatasetUpload(undefined)
     setDatasetUploadProgress(null)
     setDatasetUploadStage('')
     uploadCursorRef.current = 0
@@ -1156,6 +1266,14 @@ function App() {
       resetDatasetUploadState()
       message.info('上传已终止。')
     }
+  }
+
+  async function discardDatasetIntake() {
+    if (!selectedProject) return
+    const uploadId = datasetUploadIdRef.current ?? datasetUploadId
+    if (uploadId) await apiDelete(`/api/v1/datasets/upload/${selectedProject.project_id}/${uploadId}`).catch(() => undefined)
+    resetDatasetUploadState()
+    message.info('已清理本次临时上传数据。')
   }
 
   function resumeDatasetUpload() {
@@ -1192,7 +1310,8 @@ function App() {
           '/api/v1/datasets/upload-file',
           body,
           (percent) => setDatasetUploadProgress(Math.round(((index + percent / 100) / datasetFiles.length) * 100)),
-          controller.signal
+          controller.signal,
+          FILE_UPLOAD_TIMEOUT_MS
         )
       } catch (error) {
         uploadAbortRef.current = null
@@ -1296,10 +1415,8 @@ function App() {
         setInferenceResults([])
         setReviewTasks([])
         setMemories([])
-        setMemoryHits([])
         setReports([])
         setAgentRun(undefined)
-        setAgentTasks([])
       }
       await loadProjects()
       const projectIdToReload = deletedSelectedProject ? nextProjectId : selectedProjectId
@@ -1314,22 +1431,23 @@ function App() {
       message.warning('请先选择本地数据集文件夹或 ZIP 压缩包')
       return
     }
-    const dataset = await runTask(
+    await runTask(
       async () => {
         const upload = await uploadDatasetFiles(selectedProject.project_id)
         if (!upload) return undefined
-        setDatasetUploadStatus('checking')
-        setDatasetUploadStage('正在进行数据集健康检查')
+        setDatasetUploadStatus('analyzing')
+        setDatasetUploadStage('系统固定规则正在识别目录结构与标注方式')
         try {
-          return await apiPost<DatasetVersion>('/api/v1/datasets', {
+          const analysis = await apiPost<DatasetIntakeAnalysis>('/api/v1/datasets/analyze-upload', {
             project_id: selectedProject.project_id,
-            name: values.name,
-            source_uri: upload.source_uri,
-            task_type: selectedProject.task_type,
-            labels: [],
-            label_mode: datasetLabelMode,
-            label_map: []
+            upload_id: datasetUploadIdRef.current
           })
+          setPendingDatasetUpload(upload)
+          setDatasetIntakeAnalysis(analysis)
+          setSelectedDatasetIntakeOptionId(analysis.options.find((option) => option.recommended)?.option_id ?? analysis.options[0]?.option_id)
+          setDatasetUploadStatus('awaiting_confirmation')
+          setDatasetUploadStage('固定规则分析已完成，请确认接入方案')
+          return undefined
         } catch (error) {
           const uploadId = datasetUploadIdRef.current
           if (uploadId) await apiDelete(`/api/v1/datasets/upload/${selectedProject.project_id}/${uploadId}`).catch(() => undefined)
@@ -1343,7 +1461,33 @@ function App() {
           throw error
         }
       },
-      '数据集已通过准入检查并登记'
+      undefined
+    )
+  }
+
+  async function confirmDatasetIntake(values: { name: string }) {
+    if (!selectedProject || !datasetIntakeAnalysis || !pendingDatasetUpload) return
+    const option = datasetIntakeAnalysis.options.find((item) => item.option_id === selectedDatasetIntakeOptionId)
+    if (!option) return message.warning('请先选择一个接入方案。')
+    const dataset = await runTask(
+      async () => {
+        setDatasetUploadStatus('checking')
+        setDatasetUploadStage('正在按确认方案登记并进行健康检查')
+        try {
+          return await apiPost<DatasetVersion>('/api/v1/datasets', {
+            project_id: selectedProject.project_id,
+            name: values.name,
+            source_uri: pendingDatasetUpload.source_uri,
+            task_type: option.task_type,
+            labels: option.labels,
+            label_mode: option.label_mode,
+            label_map: option.label_map
+          })
+        } catch (error) {
+          throw error
+        }
+      },
+      '数据集已按确认的固定规则方案完成准入并登记'
     )
     if (dataset) {
       const profile = await apiGet<DatasetProfile>(`/api/v1/datasets/${dataset.dataset_version_id}/profile`)
@@ -1357,7 +1501,6 @@ function App() {
       setDatasetUploadProgress(100)
       setDatasetUploadStage('上传与检查完成')
       setDatasetUploadStatus('done')
-      setDatasetLabelMode('directory_name')
       closeAction()
       await loadProjectData()
       setDetail({
@@ -1389,6 +1532,7 @@ function App() {
       agentSettings.find((setting) => setting.agent_key === 'training_plan_agent') ??
       agentSettings[0]
     setAgentSettingProvider(config)
+    setAgentRuntimeType('api')
     if (selectedSetting) {
       agentSettingForm.setFieldsValue({
         ...selectedSetting,
@@ -1414,6 +1558,7 @@ function App() {
 
   function openAgentSetting(setting: AgentSetting) {
     setAgentSettingProvider(undefined)
+    setAgentRuntimeType(setting.runtime_type === 'local_fastapi' || setting.runtime_type === 'local_model' ? setting.runtime_type : 'api')
     agentSettingForm.setFieldsValue(setting)
     setAction('agentSetting')
   }
@@ -1474,24 +1619,22 @@ function App() {
   }
 
   function deleteDataset(row: DatasetVersion) {
-    Modal.confirm({
-      title: '删除数据集版本',
-      content: `确认删除「${row.name}」及其上传缓存吗？如果已经关联训练任务，系统会拒绝删除。`,
-      okText: '删除',
-      okType: 'danger',
-      cancelText: '取消',
-      onOk: async () => {
-        const result = await runTask(
-          () => apiDelete<{ removed_paths: string[] }>(`/api/v1/datasets/${row.dataset_version_id}`),
-          '数据集版本已删除'
-        )
-        if (result) {
-          if (datasetProfile?.dataset_version_id === row.dataset_version_id) setDatasetProfile(undefined)
-          if (datasetReport?.dataset_version_id === row.dataset_version_id) setDatasetReport(undefined)
-          await loadProjectData()
-        }
-      }
-    })
+    if (!busy) setDatasetPendingDeletion(row)
+  }
+
+  async function confirmDatasetDeletion() {
+    const dataset = datasetPendingDeletion
+    if (!dataset) return
+    const result = await runTask(
+      () => apiDelete<{ removed_paths: string[] }>(`/api/v1/datasets/${dataset.dataset_version_id}`),
+      '数据集版本已删除'
+    )
+    if (result) {
+      if (datasetProfile?.dataset_version_id === dataset.dataset_version_id) setDatasetProfile(undefined)
+      if (datasetReport?.dataset_version_id === dataset.dataset_version_id) setDatasetReport(undefined)
+      setDatasetPendingDeletion(undefined)
+      await loadProjectData()
+    }
   }
 
   async function validateDataset(datasetId?: string) {
@@ -1991,7 +2134,6 @@ function App() {
       })
     )
     if (hits) {
-      setMemoryHits(hits)
       closeAction()
       setDetail({ title: '记忆检索结果', content: <MemoryHits hits={hits} /> })
     }
@@ -2076,21 +2218,23 @@ function App() {
     enabled: boolean
     notes?: string
   }) {
-    await runTask(
+    const runtimeType = values.runtime_type || 'api'
+    const result = await runTask(
       () =>
         apiPut<AgentSetting>(`/api/v1/agents/settings/${values.agent_key}`, {
-          provider_config_id: values.provider_config_id || null,
-          runtime_type: values.runtime_type || 'api',
-          local_service_type: values.local_service_type || '',
-          local_base_url: values.local_base_url || '',
-          local_model_name: values.local_model_name || '',
-          local_model_path: values.local_model_path || '',
+          provider_config_id: runtimeType === 'api' ? values.provider_config_id || null : null,
+          runtime_type: runtimeType,
+          local_service_type: runtimeType === 'local_fastapi' ? values.local_service_type || '' : '',
+          local_base_url: runtimeType === 'local_fastapi' ? values.local_base_url || '' : '',
+          local_model_name: runtimeType === 'api' ? '' : values.local_model_name || '',
+          local_model_path: runtimeType === 'local_model' ? values.local_model_path || '' : '',
           system_prompt: values.system_prompt,
           enabled: values.enabled,
           notes: values.notes ?? ''
         }),
       '智能体配置已保存'
     )
+    if (!result) return
     agentSettingForm.resetFields()
     closeAction()
     await loadProjectData()
@@ -2114,6 +2258,27 @@ function App() {
     if (!run) return
     setSelectedOrchestrationRun(run)
     await loadProjectData()
+  }
+
+  async function runAgentSmokeTest(verifyExternalLlm = false) {
+    const execute = async () => {
+      const result = await runTask(
+        () => apiPost<AgentSmokeTestResult>('/api/v1/agents/smoke-tests', { verify_external_llm: verifyExternalLlm }),
+        verifyExternalLlm ? '真实模型连通性测试已完成' : '智能体安全冒烟测试已完成'
+      )
+      if (result) setAgentSmokeTest(result)
+    }
+    if (!verifyExternalLlm) {
+      await execute()
+      return
+    }
+    Modal.confirm({
+      title: '确认调用真实模型 API？',
+      content: '这会向已启用的模型 API 发送一条极短的连通性请求，并可能产生少量费用。不会启动训练或写入业务数据。',
+      okText: '确认调用',
+      cancelText: '取消',
+      onOk: execute
+    })
   }
 
   async function decideOrchestrationApproval(approvalRequestId: string, approved: boolean) {
@@ -2400,25 +2565,26 @@ function App() {
     { title: '供应商', dataIndex: 'provider', width: 90, render: (value) => <Tag>{value}</Tag> },
     { title: '模型', dataIndex: 'model_name', ellipsis: true },
     {
-      title: '绑定智能体',
-      width: 220,
+      title: '接入智能体',
+      width: 180,
       render: (_, row) => {
-        const bound = agentSettings.filter((setting) => setting.provider_config_id === row.config_id)
-        return bound.length ? (
+        const directlyBound = agentSettings.filter((setting) => setting.provider_config_id === row.config_id)
+        const defaultBound = agentStatuses.filter((status) => status.status === 'default_ready' && status.provider_config_id === row.config_id)
+        return directlyBound.length || defaultBound.length ? (
           <Space size={4} wrap>
-            {bound.map((setting) => {
-              const status = agentStatuses.find((item) => item.agent_key === setting.agent_key)
-              return (
-                <Tooltip key={setting.agent_key} title={status?.message ?? setting.description}>
-                  <Tag color={agentStatusColor(status?.status ?? (setting.enabled ? 'ready' : 'disabled'))}>
-                    {setting.display_name}
-                  </Tag>
-                </Tooltip>
-              )
-            })}
+            {directlyBound.length > 0 && (
+              <Tooltip title={directlyBound.map((setting) => setting.display_name).join('、')}>
+                <Tag color="green">直连 {directlyBound.length} 个</Tag>
+              </Tooltip>
+            )}
+            {defaultBound.length > 0 && (
+              <Tooltip title={`未单独配置、运行时使用本默认 API：${defaultBound.map((status) => status.display_name).join('、')}`}>
+                <Tag color="blue">默认接入 {defaultBound.length} 个</Tag>
+              </Tooltip>
+            )}
           </Space>
         ) : (
-          <Tag>未绑定</Tag>
+          <Tag>未接入</Tag>
         )
       }
     },
@@ -2441,6 +2607,9 @@ function App() {
         <Space size={4} wrap>
           <Tag color={row.enabled ? 'green' : 'default'}>{row.enabled ? '启用' : '停用'}</Tag>
           {row.is_default && <Tag color="blue">默认</Tag>}
+          <Tag color={row.key_status === 'ready' ? 'green' : 'orange'}>
+            {row.key_status === 'ready' ? '密钥已加密' : '需要录入密钥'}
+          </Tag>
         </Space>
       )
     },
@@ -2464,13 +2633,6 @@ function App() {
         </Space>
       )
     }
-  ]
-
-  const agentTaskColumns: ColumnsType<AgentTask> = [
-    { title: '任务', dataIndex: 'title', ellipsis: true },
-    { title: '类型', dataIndex: 'task_type', width: 130, render: taskTypeLabel },
-    { title: '状态', dataIndex: 'status', width: 100, render: (value) => <Tag color={tagColor(value)}>{value}</Tag> },
-    { title: '模型', dataIndex: 'provider_config_id', width: 150, render: shortId }
   ]
 
   const agentSettingColumns: ColumnsType<AgentSetting> = [
@@ -2499,7 +2661,18 @@ function App() {
         return '模型 API'
       }
     },
-    { title: '模型配置', dataIndex: 'provider_name', width: 220, render: (value) => value || <Tag>默认/本地</Tag> },
+    {
+      title: '模型配置',
+      dataIndex: 'provider_name',
+      width: 250,
+      render: (value, row) => {
+        const status = agentStatuses.find((item) => item.agent_key === row.agent_key)
+        if (status?.status === 'default_ready') {
+          return <Tooltip title={status.message}><Tag color="blue">默认 API · {status.provider_name}</Tag></Tooltip>
+        }
+        return value || <Tag>未单独配置</Tag>
+      }
+    },
     {
       title: '操作',
       width: 90,
@@ -2557,7 +2730,7 @@ function App() {
     },
     { title: '方案', dataIndex: 'title', width: 260, ellipsis: true },
     { title: '摘要', dataIndex: 'summary', ellipsis: true },
-    { title: '来源', dataIndex: 'source', width: 150, render: (value) => <Tag>{value}</Tag> },
+    { title: '生成状态', dataIndex: 'source', width: 188, render: (value) => <PlanSourceStatus source={value} /> },
     {
       title: '操作',
       width: 210,
@@ -2668,10 +2841,10 @@ function App() {
       <Layout className="app-shell">
         <Layout.Sider width={300} className="project-rail">
           <div className="brand">
-            <Sparkles size={20} />
+            <ShieldCheck size={20} aria-hidden="true" />
             <div>
               <strong>质检智能体平台</strong>
-              <span>Inspection Agent</span>
+              <span>QUALITY OPERATIONS</span>
             </div>
           </div>
           <Button block type="primary" icon={<FolderPlus size={16} />} onClick={openProjectModal}>
@@ -2721,12 +2894,16 @@ function App() {
         <Layout className="main-layout">
           <header className="topbar">
             <div>
+              <div className="eyebrow">质量运营</div>
               <Typography.Title level={3}>{selectedProject?.name ?? '请选择项目'}</Typography.Title>
               <Typography.Text type="secondary">
                 {selectedProject ? `${selectedProject.object_type} / ${taskTypeText(selectedProject.task_type)}` : '创建项目后开始质检闭环'}
               </Typography.Text>
             </div>
             <Space>
+              <span className="system-pulse" role="status">
+                <span aria-hidden="true" /> 在线
+              </span>
               <Tooltip title="刷新全量数据">
                 <Button icon={<RefreshCw size={16} />} onClick={refreshAll} loading={busy} />
               </Tooltip>
@@ -2751,41 +2928,43 @@ function App() {
                       children: (
                         <div className="overview-grid">
                           <section className="surface overview-card">
-                            <div className="section-title">项目状态</div>
-                            <Table
-                              rowKey="label"
-                              size="middle"
-                              pagination={false}
-                              dataSource={[
-                                { label: '数据集', value: datasets.length },
-                                { label: '模型版本', value: models.length },
-                                { label: '推理任务', value: inferenceJobs.length },
-                                { label: '待复审', value: reviewTasks.filter((item) => item.status !== 'resolved').length, tone: 'warn' },
-                                { label: '记忆条目', value: memories.length },
-                                { label: '报告', value: reports.length }
-                              ]}
-                              columns={[
-                                { title: '指标', dataIndex: 'label' },
-                                {
-                                  title: '数量',
-                                  dataIndex: 'value',
-                                  width: 110,
-                                  align: 'right',
-                                  render: (value, row) => <span className={row.tone === 'warn' ? 'table-number warn' : 'table-number'}>{value}</span>
-                                }
-                              ]}
-                            />
+                            <div className="overview-section-head">
+                              <div className="section-title">项目状态</div>
+                              <span>实时概览</span>
+                            </div>
+                            <div className="overview-metrics">
+                              {[
+                                { label: '数据集', value: datasets.length, tab: 'dataset' },
+                                { label: '模型版本', value: models.length, tab: 'models' },
+                                { label: '推理任务', value: inferenceJobs.length, tab: 'inference' },
+                                { label: '待复审', value: reviewTasks.filter((item) => item.status !== 'resolved').length, tab: 'inference', tone: 'warn' },
+                                { label: '记忆条目', value: memories.length, tab: 'memory' },
+                                { label: '报告', value: reports.length, tab: 'memory' }
+                              ].map((metric) => (
+                                <button className={`overview-metric ${metric.tone ?? ''}`} key={metric.label} onClick={() => setActiveTab(metric.tab)}>
+                                  <span>{metric.label}</span>
+                                  <strong>{metric.value}</strong>
+                                </button>
+                              ))}
+                            </div>
                           </section>
                           <section className="surface overview-card">
-                            <div className="section-title">最近数据集</div>
-                            <Table
-                              rowKey="dataset_version_id"
-                              size="middle"
-                              dataSource={datasets.slice(0, 5)}
-                              columns={datasetColumns}
-                              pagination={false}
-                              onRow={(row) => ({ onClick: () => openDatasetDetail(row) })}
-                            />
+                            <div className="overview-section-head">
+                              <div className="section-title">数据集</div>
+                              <Button type="link" size="small" onClick={() => setActiveTab('dataset')}>管理数据集</Button>
+                            </div>
+                            {datasets.length ? (
+                              <button className="dataset-summary-card" onClick={() => openDatasetDetail(datasets[0])}>
+                                <div className="dataset-summary-icon"><Database size={18} /></div>
+                                <div className="dataset-summary-main">
+                                  <strong>{datasets[0].name}</strong>
+                                  <span>{String(datasets[0].source_uri).toLowerCase().endsWith('.zip') ? 'ZIP 上传' : '文件夹上传'} · {datasets[0].labels.length} 个类别</span>
+                                </div>
+                                <Tag color={tagColor(datasets[0].status)}>{datasets[0].status}</Tag>
+                              </button>
+                            ) : (
+                              <div className="overview-empty"><Database size={22} /><span>尚未接入数据集</span><Button size="small" type="primary" onClick={() => setActiveTab('dataset')}>去接入</Button></div>
+                            )}
                           </section>
                           <section className="surface overview-card">
                             <div className="section-title">最近训练任务</div>
@@ -2814,15 +2993,29 @@ function App() {
                             )}
                           </section>
                           <section className="surface overview-card">
-                            <div className="section-title">待复审队列</div>
-                            <Table
-                              rowKey="review_task_id"
-                              size="middle"
-                              dataSource={reviewTasks.filter((item) => item.status !== 'resolved').slice(0, 5)}
-                              columns={reviewColumns}
-                              pagination={false}
-                              onRow={(row) => ({ onClick: () => openRecord('复审任务', row) })}
-                            />
+                            <div className="overview-section-head">
+                              <div className="section-title">待复审队列</div>
+                              <Button type="link" size="small" onClick={() => setActiveTab('inference')}>查看全部</Button>
+                            </div>
+                            {reviewTasks.some((item) => item.status !== 'resolved') ? (
+                              <div className="review-summary-list">
+                                {reviewTasks.filter((item) => item.status !== 'resolved').slice(0, 3).map((task) => {
+                                  const result = inferenceResultForReview(task)
+                                  return (
+                                    <button className="review-summary-item" key={task.review_task_id} onClick={() => openRecord('复审任务', task)}>
+                                      <span className="review-priority">{task.priority || '普通'}</span>
+                                      <span className="review-summary-main">
+                                        <strong>{result ? predictedLabel(result) : shortId(task.inference_result_id)}</strong>
+                                        <small>{task.reason || '需要人工确认'}</small>
+                                      </span>
+                                      {result && <Tag color={tagColor(result.decision)}>{result.decision}</Tag>}
+                                    </button>
+                                  )
+                                })}
+                              </div>
+                            ) : (
+                              <div className="overview-empty"><ClipboardCheck size={22} /><span>当前没有待复审任务</span></div>
+                            )}
                           </section>
                         </div>
                       )
@@ -2839,7 +3032,9 @@ function App() {
                           <section className="orchestration-hero">
                             <div>
                               <Tag color="blue">多智能体任务工作台</Tag>
-                              <Typography.Title level={2}>{activeOrchestrator?.display_name ?? '加载编排定义中…'}</Typography.Title>
+                              <Typography.Title level={4} className="orchestration-title">
+                                {activeOrchestrator?.display_name ?? '加载编排定义中…'}
+                              </Typography.Title>
                               <Typography.Paragraph>{activeOrchestrator?.purpose}</Typography.Paragraph>
                             </div>
                             <div className="orchestration-hero-actions">
@@ -2959,19 +3154,17 @@ function App() {
                       ),
                       children: (
                         <section className="surface">
-                          {datasetGuide && (
-                            <div className="dataset-guide">
-                              <div>
-                                <strong>{datasetGuide.title}</strong>
-                                <span>{datasetGuide.example}</span>
-                              </div>
-                              <ul>
-                                {datasetGuide.items.map((item) => (
-                                  <li key={item}>{item}</li>
-                                ))}
-                              </ul>
+                          <div className="dataset-guide">
+                            <div>
+                              <strong>辅助数据集接入</strong>
+                              <span>上传文件夹或 ZIP 后，系统先用固定规则识别分类、检测、分割或异常检测结构。</span>
                             </div>
-                          )}
+                            <ul>
+                              <li>自动分析目录、图片和标注文件，不需要预先配置模式。</li>
+                              <li>存在歧义时会给出最多三项可解释的接入方案。</li>
+                              <li>确认建议后才会登记为可训练数据集。</li>
+                            </ul>
+                          </div>
                           <BulkDeleteBar scope="datasets" label="数据集" endpoint={(key) => `/api/v1/datasets/${key}`} />
                           <Table
                             rowKey="dataset_version_id"
@@ -3006,7 +3199,7 @@ function App() {
                               {datasetConfigPlan && (
                                 <button className="dataset-result-card" onClick={() => setDetail({ title: '数据集配置方案', content: <DatasetConfigPlanDetail plan={datasetConfigPlan} /> })}>
                                   <span>配置方案</span>
-                                  <strong>{datasetConfigPlan.source}</strong>
+                                  <strong><PlanSourceStatus source={datasetConfigPlan.source} /></strong>
                                 </button>
                               )}
                               {datasetProcessResult && (
@@ -3065,7 +3258,7 @@ function App() {
                               </div>
                               <div className="loop-card">
                                 <span>数据配置方案</span>
-                                <strong>{datasetConfigPlan ? datasetConfigPlan.source : '未生成'}</strong>
+                                <strong>{datasetConfigPlan ? <PlanSourceStatus source={datasetConfigPlan.source} /> : '未生成'}</strong>
                                 <small>用于划分 train/val/holdout 与 head/middle/tail</small>
                               </div>
                               <div className="loop-card">
@@ -3495,6 +3688,46 @@ function App() {
                       ),
                       children: (
                         <div className="agent-grid">
+                          <section className="surface agent-smoke-test-panel">
+                            <div className="section-title section-title-row">
+                              <div>
+                                <span>智能体冒烟测试</span>
+                                <p className="section-help">默认仅检查配置、工具授权和编排 dry-run，不会创建训练、数据集或推理任务。</p>
+                              </div>
+                              <Space wrap>
+                                <Button loading={busy} onClick={() => runAgentSmokeTest(false)}>安全检查</Button>
+                                <Button type="primary" loading={busy} onClick={() => runAgentSmokeTest(true)}>验证真实模型</Button>
+                              </Space>
+                            </div>
+                            {agentSmokeTest ? (
+                              <>
+                                <div className="smoke-test-summary" aria-label="冒烟测试汇总">
+                                  <Tag color={agentSmokeTest.mode === 'external-model' ? 'blue' : 'default'}>{agentSmokeTest.mode === 'external-model' ? '含真实模型验证' : '安全 dry-run'}</Tag>
+                                  <Tag color="green">通过 {agentSmokeTest.passed}</Tag>
+                                  <Tag color="orange">需关注 {agentSmokeTest.warnings}</Tag>
+                                  <Tag color="red">失败 {agentSmokeTest.failed}</Tag>
+                                </div>
+                                <div className="smoke-test-list">
+                                  {agentSmokeTest.items.map((item) => (
+                                    <article className="smoke-test-item" key={item.item_id}>
+                                      <div className="smoke-test-item-head">
+                                        <div>
+                                          <Tag color={smokeTestColor(item.status)}>{smokeTestText(item.status)}</Tag>
+                                          <strong>{item.title}</strong>
+                                        </div>
+                                        <span>{item.duration_ms ? `${item.duration_ms} ms` : item.scope === 'orchestration' ? 'dry-run' : '配置检查'}</span>
+                                      </div>
+                                      <p>{item.summary}</p>
+                                      {item.runtime_source && <small>运行来源：{item.runtime_source}</small>}
+                                      {item.details.filter(Boolean).length > 0 && <small>{item.details.filter(Boolean).join(' · ')}</small>}
+                                    </article>
+                                  ))}
+                                </div>
+                              </>
+                            ) : (
+                              <div className="smoke-test-empty">尚未执行测试。建议先运行“安全检查”，确认状态无误后再按需验证真实模型。</div>
+                            )}
+                          </section>
                           <section className="surface orchestration-wide">
                             <div className="section-title section-title-row">
                               <span>智能体编排中心</span>
@@ -3686,11 +3919,29 @@ function App() {
         </Form>
       </Modal>
 
+      <Modal
+        title="删除数据集版本"
+        open={Boolean(datasetPendingDeletion)}
+        okText="删除"
+        okType="danger"
+        cancelText="取消"
+        confirmLoading={busy}
+        onOk={confirmDatasetDeletion}
+        onCancel={() => !busy && setDatasetPendingDeletion(undefined)}
+      >
+        <Typography.Paragraph>
+          确认删除「{datasetPendingDeletion?.name}」及其上传缓存吗？
+        </Typography.Paragraph>
+        <Typography.Text type="secondary">
+          若该数据集已关联训练方案或训练任务，系统会拒绝删除，并保留原有数据。
+        </Typography.Text>
+      </Modal>
+
       <Drawer
         title={action ? actionTitles[action] : ''}
         open={Boolean(action)}
         onClose={closeAction}
-        width={460}
+        width={580}
         destroyOnClose
       >
         {renderActionForm()}
@@ -3706,25 +3957,21 @@ function App() {
     if (!selectedProject) return <Empty description="请先选择项目" />
 
     if (action === 'dataset') {
-      const guide = selectedProject ? datasetGuides[selectedProject.task_type] : undefined
       return (
         <Form
           form={datasetForm}
           layout="vertical"
           initialValues={{ name: 'dataset-v1' }}
-          onFinish={createDataset}
+          onFinish={(values) => (datasetIntakeAnalysis ? confirmDatasetIntake(values) : createDataset(values))}
         >
-          {guide && (
-            <div className="drawer-guide">
-              <strong>{guide.title}</strong>
-              <ul>
-                {guide.items.map((item) => (
-                  <li key={item}>{item}</li>
-                ))}
-              </ul>
-              <code>{guide.example}</code>
-            </div>
-          )}
+          <div className="drawer-guide">
+            <strong>辅助数据集接入</strong>
+            <ul>
+              <li>无需预先选择任务类型、标签模式或标注格式。</li>
+              <li>上传后，系统先用固定规则识别目录结构和标注文件，不依赖外部 API。</li>
+              <li>只有确认方案后，数据才会登记为正式数据集。</li>
+            </ul>
+          </div>
           <Form.Item name="name" label="版本名称" rules={[{ required: true }]}>
             <Input />
           </Form.Item>
@@ -3756,29 +4003,22 @@ function App() {
             />
             <div>
               <strong>本地数据集</strong>
-              <span>选择已按规范整理好的文件夹，或上传一个 ZIP 压缩包。</span>
+              <span>选择文件夹或 ZIP 后，系统用固定规则识别数据类型、标签和接入方式。</span>
             </div>
             <div className="dataset-upload-controls">
-              <Select
-                value={datasetUploadMode}
-                disabled={!['idle', 'done'].includes(datasetUploadStatus)}
-                onChange={(value) => {
-                  setDatasetUploadMode(value as 'folder' | 'zip')
-                  setDatasetFiles([])
-                  setDatasetUploadProgress(null)
-                  setDatasetUploadStage('')
-                }}
-                options={[
-                  { label: '上传文件夹', value: 'folder' },
-                  { label: '上传 ZIP 压缩包', value: 'zip' }
-                ]}
-              />
               <Button
-                icon={datasetUploadMode === 'folder' ? <FolderPlus size={15} /> : <Upload size={15} />}
+                icon={<FolderPlus size={15} />}
                 disabled={busy || !['idle', 'done'].includes(datasetUploadStatus)}
-                onClick={() => (datasetUploadMode === 'folder' ? folderInputRef.current?.click() : zipInputRef.current?.click())}
+                onClick={() => folderInputRef.current?.click()}
               >
-                选择数据集
+                选择文件夹
+              </Button>
+              <Button
+                icon={<Upload size={15} />}
+                disabled={busy || !['idle', 'done'].includes(datasetUploadStatus)}
+                onClick={() => zipInputRef.current?.click()}
+              >
+                选择 ZIP
               </Button>
             </div>
             {datasetFiles.length ? (
@@ -3814,28 +4054,61 @@ function App() {
                 </Space>
               </div>
             )}
+            {datasetIntakeAnalysis && (
+              <div className="dataset-intake-analysis">
+                <div className="dataset-intake-head">
+                  <div>
+                    <strong><ShieldCheck size={15} aria-hidden="true" /> 数据结构识别结果</strong>
+                    <span>已识别 {datasetIntakeAnalysis.file_count} 个文件 · {formatBytes(datasetIntakeAnalysis.total_bytes)}</span>
+                  </div>
+                  <div className="dataset-intake-statuses">
+                    <PlanSourceStatus source={datasetIntakeAnalysis.source || 'local-rule'} />
+                    <Tag color="blue">{datasetIntakeAnalysis.detected_structure}</Tag>
+                  </div>
+                </div>
+                <div className="dataset-intake-source-note" role="status">
+                  <ShieldCheck size={15} aria-hidden="true" />
+                  <span><strong>当前未调用大模型。</strong>此步骤只做本地结构识别；DeepSeek/API 用于数据接入后的“生成配置方案”。</span>
+                </div>
+                <div className="dataset-intake-evidence">
+                  {datasetIntakeAnalysis.evidence.map((item) => <span key={item}>{item}</span>)}
+                </div>
+                <div className="dataset-intake-options" role="radiogroup" aria-label="数据集接入方案">
+                  {datasetIntakeAnalysis.options.map((option) => (
+                    <button
+                      type="button"
+                      className={`dataset-intake-option ${selectedDatasetIntakeOptionId === option.option_id ? 'selected' : ''}`}
+                      key={option.option_id}
+                      role="radio"
+                      aria-checked={selectedDatasetIntakeOptionId === option.option_id}
+                      onClick={() => setSelectedDatasetIntakeOptionId(option.option_id)}
+                    >
+                      <span className="dataset-intake-option-title">
+                        <strong>{option.title}</strong>
+                        {option.recommended && <Tag color="blue">推荐</Tag>}
+                        <small>置信度 {Math.round(option.confidence * 100)}%</small>
+                      </span>
+                      <span>{option.summary}</span>
+                      <small>{option.reasons.join(' · ')}</small>
+                    </button>
+                  ))}
+                </div>
+                {datasetIntakeAnalysis.warnings.map((warning) => <div className="dataset-intake-warning" key={warning}>{warning}</div>)}
+                <div className="dataset-intake-actions">
+                  <Button size="small" onClick={discardDatasetIntake}>重新选择</Button>
+                  <Button className="dataset-intake-confirm" type="primary" onClick={() => datasetForm.submit()} loading={busy}>
+                    确认方案并接入
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
-          <Form.Item label="目录命名方式">
-            <Select
-              value={datasetLabelMode}
-              onChange={(value) => {
-                setDatasetLabelMode(value as 'directory_name' | 'label_code')
-              }}
-              options={[
-                { label: '目录按中文名称命名，系统自动生成标签代号', value: 'directory_name' },
-                { label: '目录按标签代号命名，直接使用原始标签输出', value: 'label_code' }
-              ]}
-            />
-          </Form.Item>
-          {datasetLabelMode === 'directory_name' ? (
-            <div className="form-note">系统会读取数据集目录中的类别名称，并自动生成 D01、D02 这类标签代号。</div>
-          ) : (
-            <div className="form-note">系统会直接使用数据集中的标签代号作为输出标签；如果需要中文名称，可在数据集保存后点击“配置映射”。</div>
+          <div className="form-note">系统只在你确认建议后才会注册为正式数据集；分析期间的数据保留在临时接入区。</div>
+          {!datasetIntakeAnalysis && (
+            <Button type="primary" htmlType="submit" block loading={busy} disabled={!datasetFiles.length || ['uploading', 'checking', 'analyzing'].includes(datasetUploadStatus)}>
+              {datasetUploadStatus === 'paused' ? '继续上传并分析' : '上传并按固定规则分析'}
+            </Button>
           )}
-          <div className="form-note">提交后系统会先检查目录结构、图片完整性、标注文件和标签体系；通过后才会保存为可训练的数据集版本。</div>
-          <Button type="primary" htmlType="submit" block loading={busy} disabled={!datasetFiles.length || ['uploading', 'checking'].includes(datasetUploadStatus)}>
-            {datasetUploadStatus === 'paused' ? '继续上传并检查' : '上传并检查'}
-          </Button>
         </Form>
       )
     }
@@ -4141,7 +4414,11 @@ function App() {
           }}
           onFinish={saveLlmConfig}
         >
-          {editingLlmConfig && <div className="form-note">正在编辑「{editingLlmConfig.name}」。API Key 留空表示不修改原 Key。</div>}
+          {editingLlmConfig && (
+            <div className="form-note">
+              正在编辑「{editingLlmConfig.name}」。{editingLlmConfig.key_status === 'ready' ? 'API Key 留空表示不修改已加密密钥。' : '该配置需要重新输入 API Key 后才能调用外部模型。'}
+            </div>
+          )}
           <Form.Item name="name" label="配置名称" rules={[{ required: true, message: '请输入配置名称' }]}>
             <Input placeholder="例如：DeepSeek 主力模型" />
           </Form.Item>
@@ -4165,8 +4442,8 @@ function App() {
           <Form.Item name="base_url" label="Base URL">
             <Input placeholder="https://api.example.com/v1" />
           </Form.Item>
-          <Form.Item name="api_key" label="API Key" rules={editingLlmConfig ? [] : [{ required: true, message: '请输入 API Key' }]}>
-            <Input.Password placeholder={editingLlmConfig ? '留空表示不修改原 Key' : 'sk-...'} />
+          <Form.Item name="api_key" label="API Key" rules={editingLlmConfig?.key_status === 'ready' ? [] : [{ required: true, message: '请输入 API Key' }]}>
+            <Input.Password autoComplete="new-password" placeholder={editingLlmConfig?.key_status === 'ready' ? '留空表示不修改已加密密钥' : '请输入新的 API Key'} />
           </Form.Item>
           <Form.Item name="monthly_budget_cny" label="月额度上限（元，0 表示不限制）">
             <InputNumber min={0} className="wide" />
@@ -4182,7 +4459,7 @@ function App() {
           <Form.Item name="notes" label="备注">
             <Input.TextArea rows={3} placeholder="例如：用于方案生成、报告和专家复审" />
           </Form.Item>
-          <div className="form-note">保存后列表只显示掩码 Key；真实调用需后端设置 ENABLE_REAL_LLM=true，否则 API 测试和智能体调用会提示不可用。</div>
+          <div className="form-note">保存时 API Key 会在服务端使用 LLM_ENCRYPTION_KEY 加密后写入数据库，前端与接口均不会返回明文。真实调用还需在后端环境中设置 ENABLE_REAL_LLM=true。</div>
           <Button type="primary" htmlType="submit" block loading={busy}>
             {editingLlmConfig ? '保存修改' : '保存配置'}
           </Button>
@@ -4224,10 +4501,12 @@ function App() {
               onChange={(agentKey) => {
                 const setting = agentSettings.find((item) => item.agent_key === agentKey)
                 if (setting) {
+                  const runtimeType = agentSettingProvider ? 'api' : (setting.runtime_type === 'local_fastapi' || setting.runtime_type === 'local_model' ? setting.runtime_type : 'api')
+                  setAgentRuntimeType(runtimeType)
                   agentSettingForm.setFieldsValue({
                     ...setting,
                     provider_config_id: agentSettingProvider?.config_id ?? setting.provider_config_id,
-                    runtime_type: agentSettingProvider ? 'api' : setting.runtime_type
+                    runtime_type: runtimeType
                   })
                 }
               }}
@@ -4238,57 +4517,100 @@ function App() {
               正在把智能体绑定到「{agentSettingProvider.name} / {agentSettingProvider.provider} / {agentSettingProvider.model_name}」。
             </div>
           )}
-          <Form.Item name="runtime_type" label="运行方式">
+          <Form.Item name="runtime_type" label="模型运行来源">
             <Select
               disabled={!!agentSettingProvider}
+              onChange={(value) => {
+                const runtimeType = value as 'api' | 'local_fastapi' | 'local_model'
+                setAgentRuntimeType(runtimeType)
+                if (runtimeType === 'api') {
+                  agentSettingForm.setFieldsValue({
+                    local_service_type: '',
+                    local_base_url: '',
+                    local_model_name: '',
+                    local_model_path: ''
+                  })
+                } else if (runtimeType === 'local_fastapi') {
+                  agentSettingForm.setFieldsValue({ provider_config_id: undefined, local_model_path: '' })
+                } else {
+                  agentSettingForm.setFieldsValue({ provider_config_id: undefined, local_service_type: '', local_base_url: '' })
+                }
+              }}
               options={[
-                { label: '模型 API', value: 'api' },
-                { label: '本地 FastAPI 服务', value: 'local_fastapi' },
-                { label: '本地大模型/权重路径', value: 'local_model' }
+                { label: '外部模型 API（DeepSeek、通义等）', value: 'api' },
+                { label: '本地服务部署（Ollama、vLLM、FastAPI）', value: 'local_fastapi' },
+                { label: '本地模型部署（模型权重路径）', value: 'local_model' }
               ]}
             />
           </Form.Item>
-          <Form.Item name="provider_config_id" label="优先模型 API">
-            <Select
-              allowClear
-              disabled={!!agentSettingProvider}
-              placeholder="未指定时使用 DeepSeek 优先或默认模型"
-              options={llmConfigs.map((config) => ({
-                label: `${config.name} / ${config.provider} / ${config.model_name}${config.is_default ? ' / 默认' : ''}`,
-                value: config.config_id
-              }))}
-            />
-          </Form.Item>
-          <div className="form-note">API 密钥、额度和模型名称请在下方 API 池中维护；这里仅选择当前智能体使用哪一个 API。</div>
-          <div className="modal-form-grid">
-            <Form.Item label="本地服务类型">
-              <Space.Compact className="wide">
-                <Form.Item name="local_service_type" noStyle>
+          <div className="agent-runtime-panel">
+            {agentRuntimeType === 'api' && (
+              <>
+                <div className="agent-runtime-panel-head">
+                  <strong>选择已保存的 API 配置</strong>
+                  <span>密钥、额度和模型名称统一在 API 池维护。</span>
+                </div>
+                <Form.Item
+                  name="provider_config_id"
+                  label="模型 API"
+                  rules={[{ required: true, message: llmConfigs.length ? '请选择一个模型 API 配置' : '请先在 API 池添加并保存模型 API 配置' }]}
+                >
                   <Select
-                    allowClear
-                    placeholder="可选"
-                    options={[
-                      { label: 'OpenAI-compatible', value: 'openai_compatible' },
-                      { label: 'vLLM', value: 'vllm' },
-                      { label: 'Ollama', value: 'ollama' },
-                      { label: '自定义 FastAPI', value: 'custom_fastapi' }
-                    ]}
+                    disabled={!!agentSettingProvider}
+                    placeholder={llmConfigs.length ? '请选择模型 API' : '尚未配置 API，请先前往 API 池添加'}
+                    notFoundContent="暂无可用 API 配置"
+                    options={llmConfigs.filter((config) => config.enabled).map((config) => ({
+                      label: `${config.name} / ${config.provider} / ${config.model_name}${config.is_default ? ' / 默认' : ''}`,
+                      value: config.config_id
+                    }))}
                   />
                 </Form.Item>
-                <Button onClick={() => agentSettingForm.setFieldValue('local_service_type', '')}>×</Button>
-              </Space.Compact>
-            </Form.Item>
-            <Form.Item name="local_base_url" label="本地服务地址">
-              <Input placeholder="http://127.0.0.1:8000/v1 或 http://127.0.0.1:11434" />
-            </Form.Item>
-          </div>
-          <div className="modal-form-grid">
-            <Form.Item name="local_model_name" label="本地模型名">
-              <Input placeholder="Qwen2.5-VL-3B-Instruct / local-vlm" />
-            </Form.Item>
-            <Form.Item name="local_model_path" label="本地模型路径">
-              <Input placeholder="/home/cgz/HSJ/Agent/platform_runtime/foundation_models/..." />
-            </Form.Item>
+                {!llmConfigs.length && <div className="form-note">当前没有已保存的 API。请先在“API 池与额度”中添加 DeepSeek 或其他模型配置。</div>}
+              </>
+            )}
+            {agentRuntimeType === 'local_fastapi' && (
+              <>
+                <div className="agent-runtime-panel-head">
+                  <strong>连接本地模型服务</strong>
+                  <span>适用于已启动的 Ollama、vLLM 或 OpenAI-compatible 服务。</span>
+                </div>
+                <div className="modal-form-grid">
+                  <Form.Item name="local_service_type" label="本地服务类型" rules={[{ required: true, message: '请选择本地服务类型' }]}>
+                    <Select
+                      placeholder="请选择服务类型"
+                      options={[
+                        { label: 'OpenAI-compatible', value: 'openai_compatible' },
+                        { label: 'vLLM', value: 'vllm' },
+                        { label: 'Ollama', value: 'ollama' },
+                        { label: '自定义 FastAPI', value: 'custom_fastapi' }
+                      ]}
+                    />
+                  </Form.Item>
+                  <Form.Item name="local_base_url" label="本地服务地址" rules={[{ required: true, message: '请输入本地服务地址' }]}>
+                    <Input placeholder="http://127.0.0.1:8000/v1 或 http://127.0.0.1:11434" />
+                  </Form.Item>
+                </div>
+                <Form.Item name="local_model_name" label="服务中的模型名" rules={[{ required: true, message: '请输入服务中的模型名' }]}>
+                  <Input placeholder="例如：qwen2.5-vl:3b" />
+                </Form.Item>
+              </>
+            )}
+            {agentRuntimeType === 'local_model' && (
+              <>
+                <div className="agent-runtime-panel-head">
+                  <strong>指定本地模型与权重目录</strong>
+                  <span>用于由当前平台进程直接加载的模型，不会发送到外部 API。</span>
+                </div>
+                <div className="modal-form-grid">
+                  <Form.Item name="local_model_name" label="本地模型名" rules={[{ required: true, message: '请输入本地模型名' }]}>
+                    <Input placeholder="Qwen2.5-VL-3B-Instruct / local-vlm" />
+                  </Form.Item>
+                  <Form.Item name="local_model_path" label="本地模型路径" rules={[{ required: true, message: '请输入模型权重路径' }]}>
+                    <Input placeholder="由当前环境 DATA_DIR 管理的模型目录" />
+                  </Form.Item>
+                </div>
+              </>
+            )}
           </div>
           <Form.Item name="system_prompt" label="系统提示词" rules={[{ required: true, message: '请输入系统提示词' }]}>
             <Input.TextArea rows={8} />
@@ -4301,7 +4623,7 @@ function App() {
           <Form.Item name="notes" label="备注">
             <Input.TextArea rows={3} />
           </Form.Item>
-          <div className="form-note">模型拉取智能体会优先使用这里指定的模型配置；未指定时才回退 DeepSeek 优先策略。</div>
+          <div className="form-note">保存后会只使用当前选择的运行来源；切换来源会清空不相关配置，避免误调用。</div>
           <Button type="primary" htmlType="submit" block loading={busy}>
             保存智能体配置
           </Button>
@@ -4383,6 +4705,7 @@ function TrainingPlanDetail({ plan }: { plan: TrainingPlan }) {
         renderItem={(item) => <List.Item>{`${item.name}：${item.reason}`}</List.Item>}
       />
       <Descriptions bordered column={1} size="small">
+        <Descriptions.Item label="生成状态"><PlanSourceStatus source={plan.source} /></Descriptions.Item>
         <Descriptions.Item label="预处理">{plan.preprocessing.join(', ')}</Descriptions.Item>
         <Descriptions.Item label="增强">{plan.augmentations.join(', ')}</Descriptions.Item>
         <Descriptions.Item label="超参数">
@@ -4441,9 +4764,7 @@ function BigModelPlanDetail({ plan }: { plan: BigModelFineTunePlan }) {
         </div>
       )}
       <Descriptions bordered column={1} size="small">
-        <Descriptions.Item label="方案来源">
-          <Tag color={plan.source === 'local-rule' ? 'orange' : 'blue'}>{plan.source || '未知'}</Tag>
-        </Descriptions.Item>
+        <Descriptions.Item label="生成状态"><PlanSourceStatus source={plan.source} /></Descriptions.Item>
         <Descriptions.Item label="推荐模型">{plan.recommended_model}</Descriptions.Item>
         <Descriptions.Item label="微调方式">{plan.method}</Descriptions.Item>
         <Descriptions.Item label="量化策略">{plan.quantization}</Descriptions.Item>

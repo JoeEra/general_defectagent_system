@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import threading
-from pathlib import Path
 
 from app.db.models import DatasetVersionModel, TrainingPlanModel, TrainingRunModel
 from app.db.session import SessionLocal

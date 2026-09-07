@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.exceptions import NotFoundError, ValidationError
+from app.core.secrets import llm_secret_cipher
 from app.db.models import (
     AgentRunModel,
     AgentSettingModel,
@@ -715,8 +716,25 @@ class DatasetRepository:
         fallback = self._rule_dataset_config_plan(request, profile)
         prompt = json.dumps(
             {
-                "task": "请独立生成数据集配置方案，只返回 JSON，不要 Markdown，不要解释。不要照抄固定模板。",
+                "task": (
+                    "请根据数据集画像生成可执行、可解释的数据集配置方案。"
+                    "只返回 JSON，不要 Markdown。不要输出私有或冗长的内部思维链；"
+                    "请用 analysis_steps 输出可供用户审计的观察、判断和结论摘要。"
+                ),
                 "schema": {
+                    "status": "ready",
+                    "confidence": 0.0,
+                    "decision_summary": "一句话说明推荐方案和最主要原因",
+                    "evidence": ["直接来自数据集画像的客观依据"],
+                    "analysis_steps": [
+                        {
+                            "stage": "structure|quality|distribution|split|augmentation|decision",
+                            "title": "阶段名称",
+                            "status": "completed|warning",
+                            "observation": "观察到的客观事实",
+                            "conclusion": "基于事实得到的配置结论",
+                        }
+                    ],
                     "split_strategy": {"train_ratio": 0.7, "val_ratio": 0.2, "holdout_ratio": 0.1, "notes": []},
                     "tier_strategy": {"head_ratio": 0.7, "middle_ratio": 0.2, "tail_ratio": 0.1, "usage": {}},
                     "augmentation_strategy": {"enabled": True, "methods": [], "limits": {}, "risks": []},
@@ -724,6 +742,11 @@ class DatasetRepository:
                     "warnings": [],
                 },
                 "constraints": [
+                    "必须依次检查数据结构、完整性、类别分布、数据划分、增强风险并形成最终决策。",
+                    "analysis_steps 必须包含 4 至 6 项，每项只记录可验证的观察和简洁结论，不得编造输入中不存在的信息。",
+                    "evidence 必须来自 dataset_profile 或 request；confidence 必须为 0 到 1。",
+                    "如果证据不足，降低 confidence，并在 warnings 中指出需要用户确认的问题。",
+                    "禁止同源图片、重复图片、连续帧或增强版本跨训练集、验证集和保留集泄漏。",
                     "必须根据类别分布、样本数量和任务类型决定 train/val/holdout 划分。",
                     "必须说明头部、中部、尾部类别如何使用，尾部类别是否暂缓进入主训练。",
                     "augmentation_strategy 必须说明增强方式、数量限制和风险。",
@@ -740,7 +763,13 @@ class DatasetRepository:
                 prompt=prompt,
                 system_prompt=AgentSettingRepository(self.session).prompt(
                     "dataset_config_agent",
-                    "你是数据集配置方案智能体。必须输出严格 JSON，字段符合用户 schema，用于机器解析。",
+                    (
+                        "你是工业视觉数据集配置智能体。你的职责是根据目录结构、标注统计、类别分布和项目目标，"
+                        "生成安全、可执行、可解释的配置方案。不得假设不存在的数据；重要结论必须关联输入证据；"
+                        "优先防止训练/验证数据泄漏；数据不足、类别失衡、标注缺失或重复风险必须明确提示。"
+                        "固定规则只能在用户确认后使用，且来源必须标记为 local-rule。"
+                        "必须输出严格 JSON。不要输出私有完整思维链，只输出供审计的阶段、观察和结论摘要。"
+                    ),
                 ),
                 task_type="dataset_config_agent:structured",
                 project_id=request.project_id,
@@ -755,6 +784,9 @@ class DatasetRepository:
                 plan = fallback
             else:
                 required_fields = [
+                    "decision_summary",
+                    "evidence",
+                    "analysis_steps",
                     "split_strategy",
                     "tier_strategy",
                     "augmentation_strategy",
@@ -770,6 +802,11 @@ class DatasetRepository:
                     plan = DatasetConfigPlan(
                         dataset_version_id=request.dataset_version_id,
                         project_id=request.project_id,
+                        status=str(payload.get("status") or "ready"),
+                        confidence=max(0.0, min(1.0, float(payload.get("confidence") or 0.0))),
+                        decision_summary=str(payload["decision_summary"]),
+                        evidence=[str(item) for item in payload["evidence"]],
+                        analysis_steps=payload["analysis_steps"],
                         split_strategy=payload["split_strategy"],
                         tier_strategy=payload["tier_strategy"],
                         augmentation_strategy=payload["augmentation_strategy"],
@@ -1034,6 +1071,59 @@ class DatasetRepository:
         return DatasetConfigPlan(
             dataset_version_id=request.dataset_version_id,
             project_id=request.project_id,
+            status="ready",
+            confidence=0.72 if profile.dataset_size >= 100 else 0.58,
+            decision_summary=(
+                "数据集存在明显类别失衡，建议分层划分并优先补充尾部类别。"
+                if imbalance
+                else "数据结构可用于常规分层划分，建议保留独立验证集和保留集。"
+            ),
+            evidence=[
+                f"任务类型为 {profile.task_type.value}。",
+                f"共识别 {profile.dataset_size} 个样本、{profile.num_classes} 个类别。",
+                *(
+                    [f"类别最大/最小样本比达到 {max(counts) / min(counts):.1f}。"]
+                    if imbalance and counts and min(counts) > 0
+                    else ["类别分布未达到 5 倍严重失衡阈值。"]
+                ),
+            ],
+            analysis_steps=[
+                {
+                    "stage": "structure",
+                    "title": "识别数据结构",
+                    "status": "completed",
+                    "observation": f"数据集登记为 {profile.task_type.value}，包含 {profile.dataset_size} 个样本。",
+                    "conclusion": "按当前任务类型生成对应的数据划分与增强约束。",
+                },
+                {
+                    "stage": "quality",
+                    "title": "检查数据规模",
+                    "status": "warning" if profile.dataset_size < 100 else "completed",
+                    "observation": f"当前样本量为 {profile.dataset_size}。",
+                    "conclusion": "样本偏少，需补样或谨慎增强。" if profile.dataset_size < 100 else "样本量可进入常规划分流程。",
+                },
+                {
+                    "stage": "distribution",
+                    "title": "分析类别分布",
+                    "status": "warning" if imbalance else "completed",
+                    "observation": "类别最大/最小样本比超过 5。" if imbalance else "未检测到严重类别失衡。",
+                    "conclusion": "尾部类别优先复核、补样或受控增强。" if imbalance else "可按类别执行分层随机划分。",
+                },
+                {
+                    "stage": "split",
+                    "title": "制定划分策略",
+                    "status": "completed",
+                    "observation": "训练、验证和保留集需要相互隔离。",
+                    "conclusion": "采用分层划分并固定随机种子，避免类别只落入单一集合。",
+                },
+                {
+                    "stage": "augmentation",
+                    "title": "评估增强风险",
+                    "status": "warning",
+                    "observation": "增强可能改变工业缺陷的真实形态。",
+                    "conclusion": "限制每类增强数量，并要求人工抽检后再并入训练。",
+                },
+            ],
             split_strategy={
                 "train_ratio": request.target_train_ratio,
                 "val_ratio": request.target_val_ratio,
@@ -1872,6 +1962,7 @@ class TrainingPlanRepository:
             risk_notes=risk_notes,
         )
         plan, plan_source = TrainingParameterAgent(self.session).small_model_plan(request, plan)
+        plan.source = plan_source
         model = TrainingPlanModel(
             training_plan_id=plan.training_plan_id,
             project_id=plan.project_id,
@@ -2068,6 +2159,7 @@ class TrainingPlanRepository:
             export_formats=model.export_formats,
             threshold_recommendations=model.threshold_recommendations,
             risk_notes=model.risk_notes,
+            source="unknown",
             created_at=model.created_at,
         )
 
@@ -4814,6 +4906,7 @@ class AgentSettingRepository:
     def _status_from_schema(self, setting: AgentSetting) -> AgentRuntimeStatus:
         status = "ready"
         message = "智能体已启用。"
+        default_model: LLMProviderConfigModel | None = None
         if not setting.enabled:
             status = "disabled"
             message = "智能体已停用。"
@@ -4821,8 +4914,13 @@ class AgentSettingRepository:
             if setting.provider_config_id:
                 message = f"使用模型 API：{setting.provider_name or setting.provider_config_id}。"
             else:
-                status = "fallback"
-                message = "未绑定模型 API，运行时会使用默认模型 API 或本地规则回退。"
+                default_model = LLMProviderConfigRepository(self.session).default_model()
+                if default_model:
+                    status = "default_ready"
+                    message = f"未单独绑定，运行时使用默认模型 API：{default_model.name} / {default_model.provider} / {default_model.model_name}。"
+                else:
+                    status = "fallback"
+                    message = "未绑定模型 API，也未设置可用默认模型；运行时会使用本地规则回退。"
         elif setting.runtime_type == "local_fastapi":
             if setting.local_base_url:
                 message = f"使用本地 FastAPI 服务：{setting.local_base_url}。"
@@ -4842,8 +4940,20 @@ class AgentSettingRepository:
             status=status,
             runtime_type=setting.runtime_type,
             message=message,
-            provider_config_id=setting.provider_config_id,
-            provider_name=setting.provider_name,
+            provider_config_id=(
+                setting.provider_config_id
+                if setting.provider_config_id
+                else (default_model.config_id if setting.runtime_type == "api" and default_model else None)
+            ),
+            provider_name=(
+                setting.provider_name
+                if setting.provider_name
+                else (
+                    f"{default_model.name} / {default_model.provider} / {default_model.model_name}"
+                    if setting.runtime_type == "api" and default_model
+                    else None
+                )
+            ),
             local_service_type=setting.local_service_type,
             local_base_url=setting.local_base_url,
             local_model_name=setting.local_model_name,
@@ -4892,7 +5002,10 @@ class LLMProviderConfigRepository:
             provider=request.provider.strip().lower(),
             model_name=request.model_name.strip(),
             base_url=(request.base_url or "").strip() or llm_gateway.default_base_url(request.provider.strip().lower()),
-            api_key=request.api_key.strip(),
+            # The legacy api_key column remains only for backward-compatible schema migration.
+            # New credentials are never written to it.
+            api_key="",
+            api_key_encrypted=llm_secret_cipher.encrypt(request.api_key),
             enabled=request.enabled,
             is_default=request.is_default,
             monthly_budget_cny=max(0.0, float(request.monthly_budget_cny)),
@@ -4935,7 +5048,8 @@ class LLMProviderConfigRepository:
         if "api_key" in payload and payload["api_key"] is not None:
             value = str(payload["api_key"]).strip()
             if value:
-                model.api_key = value
+                model.api_key_encrypted = llm_secret_cipher.encrypt(value)
+                model.api_key = ""
         if "enabled" in payload:
             model.enabled = bool(payload["enabled"])
         if "is_default" in payload:
@@ -5113,16 +5227,18 @@ class LLMProviderConfigRepository:
         return LLMCallConfig(
             provider=model.provider,
             model_name=model.model_name,
-            api_key=model.api_key,
+            api_key=llm_secret_cipher.decrypt(model.api_key_encrypted),
             base_url=model.base_url,
         )
 
-    def _mask_key(self, api_key: str) -> str:
-        if not api_key:
-            return "未配置"
-        if len(api_key) <= 8:
-            return "****"
-        return f"{api_key[:4]}...{api_key[-4:]}"
+    def _key_status(self, model: LLMProviderConfigModel) -> str:
+        if llm_secret_cipher.is_encrypted(model.api_key_encrypted):
+            return "ready"
+        if model.api_key_encrypted == "legacy:v1:needs-reentry":
+            return "needs_key_reentry"
+        if model.api_key:
+            return "needs_key_reentry"
+        return "missing"
 
     def _to_schema(self, model: LLMProviderConfigModel) -> LLMProviderConfig:
         used = float(model.used_budget_cny or 0)
@@ -5135,7 +5251,8 @@ class LLMProviderConfigRepository:
             provider=model.provider,
             model_name=model.model_name,
             base_url=model.base_url,
-            masked_api_key=self._mask_key(model.api_key),
+            masked_api_key="已加密保存" if self._key_status(model) == "ready" else "需要重新配置",
+            key_status=self._key_status(model),
             enabled=model.enabled,
             is_default=model.is_default,
             monthly_budget_cny=round(budget, 4),

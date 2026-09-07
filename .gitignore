@@ -2,6 +2,14 @@
 checkpoints.db
 checkpoints.db-*
 
+# Locally generated platform state: uploaded datasets, preprocessing/augmentation
+# outputs, training artifacts, reports, and runtime manifests are never source code.
+runtime/
+
+# Local Codex work and one-off verification fixtures
+.agents/
+.codex-*/
+
 # VSCode
 .vscode
 .DS_Store
@@ -62,6 +70,8 @@ coverage.xml
 *.py,cover
 .hypothesis/
 .pytest_cache/
+.codex-pytest-tmp*/
+.ruff_cache/
 cover/
 
 # Translations
@@ -138,8 +148,11 @@ celerybeat.pid
 .env
 .env.*
 !.env.example
+!.env.local.example
+!.env.server.example
 .python-version
 .venv
+.tmp/
 env/
 venv/
 ENV/
@@ -179,10 +192,19 @@ cython_debug/
 
 # Data
 *.docx
+!docs/智能体管理平台接入信息.docx
 *.pdf
 data/platform_runtime/
 data/
 output/
+
+# ML artifacts and experiment outputs (store release artifacts outside Git)
+*.pt
+*.pth
+*.onnx
+*.ckpt
+*.safetensors
+mlruns/
 
 # Frontend
 node_modules/

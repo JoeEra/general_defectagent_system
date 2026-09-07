@@ -22,7 +22,7 @@ services:
     ports:
       - "8080:8080"
     env_file:
-      - .env
+      - .env.server
     depends_on:
       postgres:
         condition: service_healthy
@@ -32,7 +32,7 @@ services:
       timeout: 5s
       retries: 5
     volumes:
-      - ./data:/app/data
+      - ./runtime/server:/app/runtime/server
     develop:
       watch:
         - path: backend/app/

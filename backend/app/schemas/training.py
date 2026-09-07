@@ -50,6 +50,9 @@ class TrainingPlan(BaseModel):
     export_formats: list[str] = Field(default_factory=lambda: ["onnx"])
     threshold_recommendations: dict[str, float] = Field(default_factory=dict)
     risk_notes: list[str] = Field(default_factory=list)
+    # Preserve the actual generation path so a rule fallback cannot be
+    # mistaken for a model-generated plan.
+    source: str = "unknown"
     created_at: datetime = Field(default_factory=utc_now)
 
 

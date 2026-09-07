@@ -1,11 +1,6 @@
-function defaultApiBase(): string {
-  if (typeof window === 'undefined') return ''
-  const { protocol, hostname, port } = window.location
-  if (port === '5173') return `${protocol}//${hostname}:8080`
-  return ''
-}
-
-const API_BASE = (import.meta.env.VITE_API_BASE || defaultApiBase()).replace(/\/$/, '')
+// Development requests use Vite's same-origin /api proxy. For a separately
+// deployed frontend, VITE_API_BASE can point at an explicit API gateway.
+const API_BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '')
 
 async function apiError(response: Response): Promise<Error> {
   const text = await response.text()
@@ -68,35 +63,51 @@ export function apiPostFormWithProgress<T>(
   path: string,
   body: FormData,
   onProgress: (percent: number) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  timeoutMs = 120_000
 ): Promise<T> {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest()
+    let timedOut = false
+    let settled = false
+    const settle = (callback: () => void) => {
+      if (settled) return
+      settled = true
+      window.clearTimeout(timeout)
+      signal?.removeEventListener('abort', abort)
+      callback()
+    }
     const abort = () => {
       request.abort()
-      reject(new DOMException('上传已中断', 'AbortError'))
     }
+    const timeout = window.setTimeout(() => {
+      timedOut = true
+      request.abort()
+    }, Math.max(10_000, timeoutMs))
     request.open('POST', `${API_BASE}${path}`)
-    if (signal?.aborted) return abort()
+    if (signal?.aborted) {
+      settle(() => reject(new DOMException('上传已中断', 'AbortError')))
+      return
+    }
     signal?.addEventListener('abort', abort, { once: true })
     request.upload.onprogress = (event) => {
       if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100))
     }
     request.onload = () => {
-      signal?.removeEventListener('abort', abort)
       if (request.status >= 200 && request.status < 300) {
-        onProgress(100)
-        resolve(JSON.parse(request.responseText) as T)
+        settle(() => {
+          onProgress(100)
+          resolve(JSON.parse(request.responseText) as T)
+        })
       } else {
-        reject(new Error(request.responseText || '上传失败'))
+        settle(() => reject(new Error(request.responseText || '上传失败')))
       }
     }
     request.onerror = () => {
-      signal?.removeEventListener('abort', abort)
-      reject(new Error('上传失败，请检查网络或服务状态'))
+      settle(() => reject(new Error('上传失败，请检查网络、网关或服务状态')))
     }
     request.onabort = () => {
-      signal?.removeEventListener('abort', abort)
+      settle(() => reject(timedOut ? new Error(`单个文件上传超过 ${Math.round(timeoutMs / 1000)} 秒，已停止以避免任务无限卡住。建议改用 ZIP 上传或检查网关。`) : new DOMException('上传已中断', 'AbortError')))
     }
     request.send(body)
   })

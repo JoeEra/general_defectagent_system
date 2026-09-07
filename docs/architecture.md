@@ -1,39 +1,35 @@
-# 通用缺陷检测智能体平台架构
+# 系统架构
 
-本项目已经重构为 monorepo 形态，目标是支撑“数据接入、训练规划、模型注册、推理路由、人工复审、经验记忆、报告生成、智能体编排”的完整质检闭环。
+这是一个面向工业视觉质检的智能体平台，把数据接入、训练规划、模型管理、推理、人工复审、经验沉淀和报告生成组织为同一条可追溯业务链路。默认使用 dry-run/mock 模式；真实训练、推理、LLM 和模型资产执行必须由环境变量显式启用。
 
-## 目录结构
+## 业务闭环
 
-- `backend/app`: FastAPI、Pydantic Schema、SQLAlchemy 仓储、业务服务和智能体工具编排
-- `frontend`: React + TypeScript + Vite 前端
-- `docs`: 架构、API、数据集、训练、推理、复审、部署文档
-- `tests/platform`: 平台核心闭环测试
+```text
+项目 → 数据集 → 体检/划分/增强 → 训练方案 → 训练运行 → 模型注册
+  → 批量推理/阈值路由 → 人工复审 → 经验记忆 → 质量报告
+```
 
-## 后端分层
+横向能力包括 LLM 配置、Agent 设置、工具注册表、编排、审批、运行 Trace 和审计日志。
 
-- `api/v1/endpoints`: HTTP API 层，只处理请求/响应和依赖注入
-- `schemas`: 对外契约和内部领域对象
-- `db/models.py`: 数据库表模型
-- `db/repositories.py`: 数据库读写和领域操作
-- `services`: 轻量策略服务，例如意图识别和推理路由
-- `db/repositories.py`: 数据库版业务闭环和智能体工具调用记录
+## 当前结构与演进
 
-## 当前完成状态
+```text
+backend/app/
+  api/v1/endpoints/   HTTP 路由
+  core/               配置与异常
+  db/                 SQLAlchemy 模型、仓储、Alembic 迁移
+  schemas/            Pydantic 契约
+  services/、ml/      LLM、路由、训练运行时与后台任务
+frontend/src/         React 应用与 HTTP 客户端
+tests/platform/       平台闭环测试
+```
 
-- M1: SQLAlchemy/Alembic 数据库骨架已完成
-- M2/M3: 项目和数据集 API 已迁移到数据库
-- M4/M5: 训练方案、训练任务、模型注册和晋级已迁移到数据库
-- M6/M7: 推理、阈值策略和复审闭环已迁移到数据库
-- M8/M9: 经验记忆、记忆检索和事实报告已迁移到数据库
-- M10: Agent Chat、智能体运行记录和工具调用日志已迁移到数据库
+当前后端业务实现主要集中在 `db/repositories.py`，前端页面主要集中在 `frontend/src/main.tsx`。后续按领域拆分：`projects`、`datasets`、`training`、`models`、`inference`、`review`、`memory`、`reports`、`agents`、`orchestration`；Repository 只负责查询和事务，外部 LLM、文件系统和训练引擎移入 integrations。
 
-## 运行形态
+核心实体为 `Project`、`DatasetVersion`、`TrainingPlan`、`TrainingRun`、`ModelVersion`、`InferenceJob`、`ReviewTask`、`MemoryItem`、`ReportJob`、`AgentRun`、`ToolCallLog` 和 `AuditLog`。数据库由 SQLAlchemy 与 Alembic 管理，任何表变更必须新增 migration。
 
-第一阶段仍以 mock runtime 为主，避免服务器缺少 GPU、模型权重或外部大模型服务时无法启动。真实能力会通过以下接口逐步替换：
+## 智能体与安全
 
-- 训练 worker 替换 dry-run
-- 推理 runtime 替换 mock inference
-- 向量库替换关键词记忆检索
-- LLM 工具调用替换当前 mock 意图识别
+平台已有训练闭环和识别报告闭环两种确定性编排。编排记录成员、顺序、工具绑定、审批、步骤状态和审计日志；高风险步骤进入人工审批。
 
-这种方式可以保证平台 API、数据库和前端先稳定下来，再接真实模型。
+系统保存任务摘要、执行计划、工具输入输出、状态与错误，供 Trace 和审计使用；不记录或展示模型隐藏推理过程。训练、下载、微调、模型上线、阈值修改和删除操作需保留审批和审计边界。

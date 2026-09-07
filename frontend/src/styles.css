@@ -1140,6 +1140,153 @@ body {
   overflow-wrap: anywhere;
 }
 
+.reasoning-panel {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid #dbe6f3;
+  border-radius: 14px;
+  background: linear-gradient(145deg, #f8fbff 0%, #ffffff 72%);
+}
+
+.reasoning-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.reasoning-head > div:first-child {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.reasoning-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #1677ff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.reasoning-head > div:first-child > strong {
+  color: #172033;
+  line-height: 1.5;
+}
+
+.reasoning-confidence {
+  display: grid;
+  justify-items: end;
+  flex: 0 0 auto;
+}
+
+.reasoning-confidence span,
+.reasoning-evidence > span {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.reasoning-confidence strong {
+  color: #1677ff;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.reasoning-evidence {
+  display: grid;
+  gap: 7px;
+}
+
+.reasoning-evidence > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.reasoning-steps {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reasoning-steps li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 10px;
+  padding-bottom: 15px;
+}
+
+.reasoning-steps li:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  top: 27px;
+  bottom: 0;
+  left: 13px;
+  width: 1px;
+  background: #cfe0f4;
+}
+
+.reasoning-step-index {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #e8f3ff;
+  color: #1677ff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.reasoning-steps li.warning .reasoning-step-index {
+  background: #fff1dc;
+  color: #b86200;
+}
+
+.reasoning-step-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.reasoning-steps p {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  gap: 7px;
+  margin: 6px 0 0;
+  color: #475569;
+  line-height: 1.55;
+}
+
+.reasoning-steps p span {
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.reasoning-note {
+  color: #7c8798;
+  line-height: 1.5;
+}
+
+@media (max-width: 640px) {
+  .reasoning-head {
+    display: grid;
+  }
+
+  .reasoning-confidence {
+    justify-items: start;
+  }
+}
+
 .agent-stage,
 .empty-stage {
   min-height: 420px;
@@ -1321,5 +1468,1283 @@ body {
 
   .label-editor-toolbar {
     flex-direction: column;
+  }
+}
+
+/* Industrial operations dashboard theme */
+:root {
+  --ops-navy: #0b1736;
+  --ops-navy-2: #12265a;
+  --ops-blue: #1e40af;
+  --ops-blue-bright: #3b82f6;
+  --ops-amber: #d97706;
+  --ops-danger: #dc2626;
+  --ops-ink: #172554;
+  --ops-muted: #64748b;
+  --ops-canvas: #f4f7fb;
+  --ops-surface: #ffffff;
+  --ops-border: #dbe4f0;
+  --ops-grid: rgba(30, 64, 175, 0.055);
+}
+
+body {
+  background: var(--ops-canvas);
+  color: var(--ops-ink);
+  font-family: "Fira Sans", "Noto Sans SC", "Microsoft YaHei UI", sans-serif;
+}
+
+.app-shell,
+.main-layout {
+  background:
+    linear-gradient(var(--ops-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--ops-grid) 1px, transparent 1px),
+    var(--ops-canvas);
+  background-size: 32px 32px;
+}
+
+.project-rail {
+  background: linear-gradient(180deg, #0b1736 0%, #10265a 100%) !important;
+  border-right: 1px solid #29477f;
+  box-shadow: 10px 0 28px rgba(15, 35, 80, 0.1);
+  padding: 18px 14px;
+}
+
+.brand {
+  color: #f8fbff;
+  gap: 12px;
+  padding: 6px 8px 22px;
+}
+
+.brand > svg {
+  color: #60a5fa;
+  filter: drop-shadow(0 0 10px rgba(96, 165, 250, 0.5));
+}
+
+.brand strong {
+  color: #f8fbff;
+  font-size: 17px;
+  letter-spacing: 0.02em;
+}
+
+.brand span {
+  color: #9db9e6;
+  font-family: "Fira Code", "Cascadia Mono", monospace;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+}
+
+.project-rail > .ant-btn-primary,
+.app-shell .ant-btn-primary {
+  background: linear-gradient(135deg, var(--ops-blue) 0%, var(--ops-blue-bright) 100%);
+  border-color: transparent;
+  box-shadow: 0 7px 16px rgba(30, 64, 175, 0.22);
+}
+
+.app-shell .ant-btn-primary:hover,
+.app-shell .ant-btn-primary:focus-visible {
+  background: linear-gradient(135deg, #1d4ed8 0%, #60a5fa 100%) !important;
+  border-color: transparent !important;
+}
+
+.project-list {
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.project-item {
+  background: rgba(255, 255, 255, 0.045);
+  border-color: rgba(157, 185, 230, 0.2);
+  border-radius: 10px;
+  padding: 12px;
+  color: #f8fbff;
+}
+
+.project-item:hover,
+.project-item.active {
+  background: rgba(59, 130, 246, 0.18);
+  border-color: #60a5fa;
+  box-shadow: inset 3px 0 0 #60a5fa, 0 8px 18px rgba(2, 12, 42, 0.16);
+}
+
+.project-item span,
+.project-item small,
+.project-item .ant-tag {
+  color: #eef6ff;
+}
+
+.project-item small {
+  color: #b9cce8;
+}
+
+.project-item .ant-tag {
+  background: rgba(147, 197, 253, 0.14);
+  border-color: rgba(147, 197, 253, 0.26);
+}
+
+.topbar {
+  min-height: 88px;
+  background: rgba(255, 255, 255, 0.92);
+  border-bottom: 1px solid var(--ops-border);
+  box-shadow: 0 4px 18px rgba(15, 35, 80, 0.06);
+  backdrop-filter: blur(14px);
+  padding: 16px 24px;
+}
+
+.topbar h3.ant-typography {
+  color: var(--ops-ink);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.eyebrow {
+  color: var(--ops-blue);
+  font-family: "Fira Code", "Cascadia Mono", monospace;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  margin-bottom: 4px;
+}
+
+.system-pulse {
+  align-items: center;
+  background: #effcf5;
+  border: 1px solid #b7e9cc;
+  border-radius: 999px;
+  color: #167548;
+  display: inline-flex;
+  font-size: 12px;
+  font-weight: 650;
+  gap: 7px;
+  padding: 6px 10px;
+}
+
+.system-pulse > span {
+  background: #22c55e;
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.12);
+  height: 7px;
+  width: 7px;
+}
+
+.workbench {
+  padding: 20px 24px 32px;
+}
+
+.surface,
+.metric,
+.loop-card {
+  border-color: var(--ops-border);
+  box-shadow: 0 7px 22px rgba(15, 35, 80, 0.055);
+}
+
+.surface {
+  background: var(--ops-surface);
+  border-radius: 12px;
+  padding: 16px;
+}
+
+.surface:hover {
+  border-color: #b8cdf0;
+}
+
+.section-title {
+  align-items: center;
+  color: var(--ops-ink);
+  display: flex;
+  font-size: 14px;
+  font-weight: 750;
+  letter-spacing: 0.01em;
+  margin-bottom: 14px;
+}
+
+.section-title::before {
+  background: var(--ops-blue);
+  border-radius: 2px;
+  content: "";
+  height: 16px;
+  margin-right: 8px;
+  width: 3px;
+}
+
+.metric {
+  background: linear-gradient(135deg, #ffffff 0%, #f7faff 100%);
+  border-radius: 10px;
+  border-top: 3px solid var(--ops-blue);
+  min-height: 76px;
+  padding: 12px 14px;
+}
+
+.metric strong,
+.table-number {
+  color: var(--ops-ink);
+  font-family: "Fira Code", "Cascadia Mono", monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.metric.warn,
+.metric.warn strong,
+.table-number.warn {
+  color: var(--ops-amber);
+}
+
+.metric.warn {
+  border-top-color: var(--ops-amber);
+}
+
+.app-shell .ant-tabs-nav::before {
+  border-bottom-color: var(--ops-border);
+}
+
+.app-shell .ant-tabs-tab {
+  border-radius: 8px 8px 0 0;
+  font-weight: 600;
+  padding: 11px 14px !important;
+}
+
+.app-shell .ant-tabs-tab-active {
+  background: rgba(30, 64, 175, 0.06);
+}
+
+.app-shell .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn,
+.app-shell .ant-tabs-ink-bar {
+  color: var(--ops-blue);
+}
+
+.app-shell .ant-tabs-ink-bar {
+  background: var(--ops-blue);
+  height: 3px;
+}
+
+.app-shell .ant-table-wrapper .ant-table {
+  background: transparent;
+  color: var(--ops-ink);
+}
+
+.app-shell .ant-table-thead > tr > th {
+  background: #f2f6fc;
+  border-bottom-color: var(--ops-border);
+  color: #385070;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.app-shell .ant-table-tbody > tr > td {
+  border-bottom-color: #e9eff7;
+}
+
+.app-shell .ant-table-tbody > tr:hover > td {
+  background: #f0f6ff !important;
+}
+
+.app-shell .ant-tag {
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  margin-inline-end: 0;
+}
+
+.app-shell .ant-progress-bg {
+  background: linear-gradient(90deg, var(--ops-blue), var(--ops-blue-bright));
+}
+
+.app-shell .ant-btn:focus-visible,
+.app-shell .ant-input:focus,
+.app-shell .ant-select-focused .ant-select-selector {
+  outline: 2px solid rgba(30, 64, 175, 0.3);
+  outline-offset: 2px;
+}
+
+@media (max-width: 1100px) {
+  .project-rail {
+    box-shadow: none;
+  }
+
+  .workbench,
+  .topbar {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
+
+@media (max-width: 640px) {
+  .topbar h3.ant-typography {
+    font-size: 20px;
+  }
+
+  .system-pulse {
+    display: none;
+  }
+
+  .workbench {
+    padding: 14px 12px 24px;
+  }
+
+  .surface {
+    border-radius: 10px;
+    padding: 12px;
+  }
+}
+
+/* Apple-inspired professional workspace: light materials, restrained depth, semantic color. */
+:root {
+  --apple-blue: #007aff;
+  --apple-blue-hover: #0066d6;
+  --apple-green: #34c759;
+  --apple-orange: #ff9f0a;
+  --apple-red: #ff3b30;
+  --apple-label: #1d1d1f;
+  --apple-secondary-label: #6e6e73;
+  --apple-fill: rgba(120, 120, 128, 0.12);
+  --apple-separator: rgba(60, 60, 67, 0.18);
+  --apple-background: #f5f5f7;
+  --apple-card: rgba(255, 255, 255, 0.84);
+}
+
+body {
+  background: var(--apple-background);
+  color: var(--apple-label);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC", "Microsoft YaHei UI", sans-serif;
+  letter-spacing: -0.01em;
+}
+
+.app-shell,
+.main-layout {
+  background: radial-gradient(circle at 22% -12%, rgba(0, 122, 255, 0.1), transparent 33%), var(--apple-background);
+  background-size: auto;
+}
+
+.project-rail {
+  background: rgba(246, 246, 248, 0.78) !important;
+  border-right: 1px solid var(--apple-separator);
+  box-shadow: none;
+  backdrop-filter: saturate(180%) blur(24px);
+}
+
+.brand {
+  color: var(--apple-label);
+  padding: 8px 6px 22px;
+}
+
+.brand > svg {
+  color: var(--apple-blue);
+  filter: none;
+}
+
+.brand strong {
+  color: var(--apple-label);
+  font-size: 16px;
+  letter-spacing: -0.02em;
+}
+
+.brand span {
+  color: var(--apple-secondary-label);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.project-rail > .ant-btn-primary,
+.app-shell .ant-btn-primary {
+  background: var(--apple-blue);
+  border-color: var(--apple-blue);
+  box-shadow: none;
+}
+
+.app-shell .ant-btn-primary:hover,
+.app-shell .ant-btn-primary:focus-visible {
+  background: var(--apple-blue-hover) !important;
+  border-color: var(--apple-blue-hover) !important;
+}
+
+.project-item {
+  background: transparent;
+  border-color: transparent;
+  border-radius: 10px;
+  color: var(--apple-label);
+  padding: 10px 12px;
+}
+
+.project-item:hover {
+  background: rgba(118, 118, 128, 0.09);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.project-item.active {
+  background: rgba(0, 122, 255, 0.14);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.project-item span,
+.project-item small,
+.project-item .ant-tag {
+  color: var(--apple-label);
+}
+
+.project-item small {
+  color: var(--apple-secondary-label);
+}
+
+.project-item .ant-tag {
+  background: rgba(0, 122, 255, 0.09);
+  border-color: transparent;
+  color: #0066cc;
+}
+
+.topbar {
+  background: rgba(255, 255, 255, 0.72);
+  border-bottom-color: var(--apple-separator);
+  box-shadow: none;
+  min-height: 84px;
+  padding: 16px 24px;
+  backdrop-filter: saturate(180%) blur(24px);
+}
+
+.topbar h3.ant-typography {
+  color: var(--apple-label);
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+}
+
+.eyebrow {
+  color: var(--apple-secondary-label);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  margin-bottom: 2px;
+}
+
+.system-pulse {
+  background: rgba(52, 199, 89, 0.11);
+  border-color: transparent;
+  color: #27813e;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 10px;
+}
+
+.system-pulse > span {
+  background: var(--apple-green);
+  box-shadow: none;
+  height: 6px;
+  width: 6px;
+}
+
+.workbench {
+  padding: 22px 24px 36px;
+}
+
+.surface,
+.metric,
+.loop-card {
+  background: var(--apple-card);
+  border-color: rgba(255, 255, 255, 0.7);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 10px 28px rgba(0, 0, 0, 0.045);
+  backdrop-filter: saturate(140%) blur(16px);
+}
+
+.surface {
+  border-radius: 16px;
+  padding: 16px;
+}
+
+.surface:hover {
+  border-color: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.04), 0 14px 30px rgba(0, 0, 0, 0.06);
+}
+
+.section-title {
+  color: var(--apple-label);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.section-title::before {
+  background: var(--apple-blue);
+  border-radius: 50%;
+  height: 7px;
+  margin-right: 8px;
+  width: 7px;
+}
+
+.metric {
+  background: rgba(255, 255, 255, 0.76);
+  border-top: 1px solid rgba(255, 255, 255, 0.85);
+  border-radius: 14px;
+  min-height: 82px;
+  padding: 14px;
+}
+
+.metric span {
+  color: var(--apple-secondary-label);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.metric strong,
+.table-number {
+  color: var(--apple-label);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+}
+
+.metric strong {
+  font-size: 25px;
+}
+
+.metric.warn,
+.metric.warn strong,
+.table-number.warn {
+  color: #b96b00;
+}
+
+.metric.warn {
+  border-top-color: rgba(255, 159, 10, 0.42);
+}
+
+.app-shell .ant-tabs-nav::before {
+  border-bottom-color: var(--apple-separator);
+}
+
+.app-shell .ant-tabs-tab {
+  border-radius: 9px 9px 0 0;
+  color: var(--apple-secondary-label);
+  font-weight: 550;
+  padding: 10px 13px !important;
+}
+
+.app-shell .ant-tabs-tab-active {
+  background: transparent;
+}
+
+.app-shell .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn {
+  color: var(--apple-blue);
+}
+
+.app-shell .ant-tabs-ink-bar {
+  background: var(--apple-blue);
+  border-radius: 999px;
+  height: 3px;
+}
+
+.app-shell .ant-table-thead > tr > th {
+  background: rgba(118, 118, 128, 0.08);
+  border-bottom-color: var(--apple-separator);
+  color: var(--apple-secondary-label);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.app-shell .ant-table-tbody > tr > td {
+  border-bottom-color: rgba(60, 60, 67, 0.1);
+}
+
+.app-shell .ant-table-tbody > tr:hover > td {
+  background: rgba(0, 122, 255, 0.055) !important;
+}
+
+.app-shell .ant-tag {
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 1px 8px;
+}
+
+.app-shell .ant-progress-bg {
+  background: var(--apple-blue);
+}
+
+.app-shell .ant-btn:not(.ant-btn-primary) {
+  border-color: rgba(60, 60, 67, 0.17);
+  border-radius: 9px;
+}
+
+.app-shell .ant-btn:focus-visible,
+.app-shell .ant-input:focus,
+.app-shell .ant-select-focused .ant-select-selector {
+  outline: 3px solid rgba(0, 122, 255, 0.25);
+  outline-offset: 1px;
+}
+
+@media (max-width: 640px) {
+  .project-rail,
+  .topbar {
+    backdrop-filter: none;
+  }
+
+  .surface {
+    border-radius: 14px;
+  }
+}
+
+/* Compact orchestration control bar: keep the workflow in view without using
+   the vertical space of a dashboard hero. */
+.orchestration-workbench {
+  gap: 10px;
+}
+
+.orchestration-hero {
+  align-items: center;
+  color: var(--apple-label);
+  gap: 14px;
+  margin: 0;
+  padding: 13px 16px;
+  border: 1px solid rgba(60, 60, 67, 0.1);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.76);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 20px rgba(0, 0, 0, 0.035);
+  backdrop-filter: saturate(140%) blur(16px);
+}
+
+.orchestration-hero .ant-tag {
+  margin: 0 0 3px;
+  font-size: 10px;
+  line-height: 18px;
+}
+
+.orchestration-hero .orchestration-title.ant-typography {
+  margin: 0;
+  color: var(--apple-label);
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+}
+
+.orchestration-hero .ant-typography.ant-typography-secondary {
+  max-width: 52rem;
+  margin: 3px 0 0;
+  color: var(--apple-secondary-label);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.orchestration-hero-actions {
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+  max-width: none;
+}
+
+.orchestration-hero-actions .ant-btn {
+  min-height: 30px;
+  padding-inline: 10px;
+  font-size: 12px;
+}
+
+.orchestration-hero-actions .ant-btn-default {
+  color: var(--apple-label);
+  border-color: rgba(60, 60, 67, 0.17);
+  background: rgba(255, 255, 255, 0.66);
+}
+
+.orchestration-canvas {
+  padding: 13px 14px;
+}
+
+.agent-flow-canvas {
+  padding: 4px 1px 7px;
+}
+
+.agent-flow-node {
+  width: 172px;
+  min-height: 118px;
+  padding: 23px 10px 9px;
+  border-radius: 12px;
+}
+
+.agent-flow-node strong {
+  font-size: 12px;
+}
+
+.agent-flow-node small {
+  margin-top: 2px;
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+.agent-flow-number {
+  top: 7px;
+  left: 8px;
+  width: 16px;
+  height: 16px;
+  font-size: 10px;
+}
+
+.agent-flow-tools {
+  margin-top: 5px;
+}
+
+.agent-flow-tools .ant-tag {
+  max-width: 148px;
+  margin: 1px 2px 1px 0;
+  font-size: 9px;
+  line-height: 17px;
+}
+
+.agent-flow-arrow {
+  min-width: 24px;
+  font-size: 18px;
+}
+
+@media (max-width: 900px) {
+  .orchestration-hero {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .orchestration-hero-actions {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+}
+
+/* Overview is a scan-and-navigate surface; detailed records stay in their tabs. */
+.overview-grid {
+  grid-auto-rows: minmax(190px, auto);
+  gap: 14px;
+}
+
+.overview-card {
+  min-height: 190px;
+  max-height: none;
+}
+
+.overview-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.overview-section-head > span {
+  color: var(--apple-secondary-label);
+  font-size: 12px;
+}
+
+.overview-section-head .section-title {
+  margin: 0;
+}
+
+.overview-section-head .ant-btn-link {
+  height: 24px;
+  padding: 0;
+  font-size: 12px;
+}
+
+.overview-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.overview-metric {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding: 10px 11px;
+  text-align: left;
+  border: 1px solid rgba(60, 60, 67, 0.09);
+  border-radius: 12px;
+  background: rgba(118, 118, 128, 0.055);
+  color: var(--apple-label);
+  cursor: pointer;
+  transition: background 160ms ease, transform 160ms ease;
+}
+
+.overview-metric:hover {
+  background: rgba(0, 122, 255, 0.09);
+  transform: translateY(-1px);
+}
+
+.overview-metric span {
+  overflow: hidden;
+  color: var(--apple-secondary-label);
+  font-size: 11px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overview-metric strong {
+  color: var(--apple-label);
+  font-size: 24px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+}
+
+.overview-metric.warn strong {
+  color: #b96b00;
+}
+
+.dataset-summary-card,
+.review-summary-item {
+  width: 100%;
+  border: 0;
+  text-align: left;
+  color: var(--apple-label);
+  cursor: pointer;
+}
+
+.dataset-summary-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 78px;
+  padding: 13px;
+  border: 1px solid rgba(60, 60, 67, 0.1);
+  border-radius: 14px;
+  background: rgba(0, 122, 255, 0.055);
+}
+
+.dataset-summary-card:hover,
+.review-summary-item:hover {
+  background: rgba(0, 122, 255, 0.095);
+}
+
+.dataset-summary-icon {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 11px;
+  background: rgba(0, 122, 255, 0.13);
+  color: var(--apple-blue);
+}
+
+.dataset-summary-main,
+.review-summary-main {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.dataset-summary-main {
+  flex: 1;
+}
+
+.dataset-summary-main strong,
+.review-summary-main strong {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dataset-summary-main span,
+.review-summary-main small {
+  overflow: hidden;
+  color: var(--apple-secondary-label);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-summary-list {
+  display: grid;
+  gap: 7px;
+}
+
+.review-summary-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(118, 118, 128, 0.045);
+}
+
+.review-priority {
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: rgba(255, 149, 0, 0.12);
+  color: #a35c00;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.overview-empty {
+  display: flex;
+  min-height: 104px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--apple-secondary-label);
+  font-size: 13px;
+}
+
+.overview-empty svg {
+  color: #8e8e93;
+}
+
+.overview-empty .ant-btn {
+  margin-left: 2px;
+}
+
+.overview-card .training-run-list {
+  max-height: 160px;
+  padding-right: 2px;
+}
+
+.overview-card .training-run-card {
+  padding: 9px 10px;
+}
+
+@media (max-width: 640px) {
+  .overview-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Dataset intake: progressive disclosure keeps configuration out of the first step. */
+.dataset-upload-controls {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.dataset-intake-analysis {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid rgba(0, 122, 255, 0.2);
+  border-radius: 13px;
+  background: rgba(0, 122, 255, 0.045);
+}
+
+.dataset-intake-head,
+.dataset-intake-head > div,
+.dataset-intake-option,
+.dataset-intake-option-title {
+  display: flex;
+}
+
+.dataset-intake-head {
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.dataset-intake-head > div {
+  display: grid;
+  gap: 6px;
+}
+
+.dataset-intake-statuses {
+  display: flex !important;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px !important;
+}
+
+.dataset-intake-head strong {
+  align-items: center;
+  gap: 6px;
+  color: var(--apple-label);
+  font-size: 15px;
+}
+
+.dataset-intake-head > div > span {
+  margin: 0;
+  color: var(--apple-secondary-label);
+  font-size: 13px;
+}
+
+.dataset-intake-evidence {
+  display: grid;
+  gap: 6px;
+}
+
+.dataset-intake-source-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 12px 13px;
+  border: 1px solid rgba(255, 149, 0, 0.24);
+  border-radius: 10px;
+  background: rgba(255, 149, 0, 0.09);
+  color: #6f4300;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.dataset-intake-source-note svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: #b86200;
+}
+
+.dataset-intake-evidence span {
+  margin: 0;
+  color: var(--apple-secondary-label);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.dataset-intake-evidence span::before {
+  content: "·";
+  margin-right: 5px;
+  color: var(--apple-blue);
+}
+
+.dataset-intake-options {
+  display: grid;
+  gap: 10px;
+}
+
+.dataset-intake-option {
+  display: grid;
+  gap: 7px;
+  width: 100%;
+  padding: 14px;
+  border: 1px solid rgba(60, 60, 67, 0.12);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--apple-label);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 160ms ease, background 160ms ease, box-shadow 160ms ease;
+}
+
+.dataset-intake-option:hover,
+.dataset-intake-option.selected {
+  border-color: rgba(0, 122, 255, 0.56);
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 3px 10px rgba(0, 122, 255, 0.1);
+}
+
+.dataset-intake-option-title {
+  align-items: center;
+  gap: 8px;
+}
+
+.dataset-intake-option-title strong {
+  flex: 1;
+  font-size: 14px;
+}
+
+.dataset-intake-option > span:not(.dataset-intake-option-title),
+.dataset-intake-option > small {
+  color: var(--apple-secondary-label);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.dataset-intake-option-title small {
+  color: var(--apple-secondary-label);
+  font-size: 12px;
+}
+
+.dataset-intake-warning {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(255, 149, 0, 0.11);
+  color: #9a5700;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.dataset-intake-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(60, 60, 67, 0.1);
+}
+
+.dataset-intake-actions .dataset-intake-confirm.ant-btn-primary {
+  min-width: 144px;
+  min-height: 42px;
+  padding-inline: 18px;
+  border-color: #007aff !important;
+  background: #007aff !important;
+  color: #ffffff !important;
+  font-weight: 650;
+  text-shadow: none;
+  box-shadow: 0 5px 14px rgba(0, 122, 255, 0.24);
+}
+
+.dataset-intake-actions .dataset-intake-confirm.ant-btn-primary span {
+  color: #ffffff !important;
+}
+
+.dataset-intake-actions .dataset-intake-confirm.ant-btn-primary:hover,
+.dataset-intake-actions .dataset-intake-confirm.ant-btn-primary:focus-visible {
+  border-color: #0066d6 !important;
+  background: #0066d6 !important;
+  color: #ffffff !important;
+}
+
+.dataset-intake-actions .dataset-intake-confirm.ant-btn-primary:disabled {
+  border-color: #b8d8ff !important;
+  background: #b8d8ff !important;
+  color: #ffffff !important;
+  box-shadow: none;
+}
+
+.agent-runtime-panel {
+  display: grid;
+  gap: 12px;
+  margin: 4px 0 16px;
+  padding: 14px;
+  border: 1px solid rgba(0, 122, 255, 0.19);
+  border-radius: 13px;
+  background: rgba(0, 122, 255, 0.045);
+}
+
+.agent-runtime-panel-head {
+  display: grid;
+  gap: 4px;
+}
+
+.agent-runtime-panel-head strong {
+  color: var(--apple-label);
+  font-size: 13px;
+}
+
+.agent-runtime-panel-head span {
+  color: var(--apple-secondary-label);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.agent-smoke-test-panel {
+  display: grid;
+  gap: 16px;
+}
+
+.agent-smoke-test-panel .section-title > div {
+  display: grid;
+  gap: 5px;
+}
+
+.section-help {
+  margin: 0;
+  color: var(--apple-secondary-label);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.55;
+}
+
+.smoke-test-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid rgba(60, 60, 67, 0.12);
+  border-radius: 12px;
+  background: rgba(248, 250, 252, 0.78);
+}
+
+.smoke-test-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.smoke-test-item {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid rgba(60, 60, 67, 0.13);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.smoke-test-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.smoke-test-item-head > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.smoke-test-item-head strong {
+  color: var(--apple-label);
+  font-size: 14px;
+}
+
+.smoke-test-item-head > span,
+.smoke-test-item small,
+.smoke-test-empty {
+  color: var(--apple-secondary-label);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.smoke-test-item p {
+  margin: 0;
+  color: var(--apple-label);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.smoke-test-item small {
+  display: block;
+}
+
+.smoke-test-empty {
+  padding: 18px;
+  border: 1px dashed rgba(60, 60, 67, 0.2);
+  border-radius: 12px;
+  background: rgba(248, 250, 252, 0.72);
+}
+
+/* Primary actions always use white content on a blue surface.  Ant Design may
+   otherwise apply a muted inherited label colour to nested text or icons. */
+.project-rail > .ant-btn-primary,
+.app-shell .ant-btn-primary,
+.app-shell .ant-btn-color-primary {
+  color: #ffffff !important;
+}
+
+.project-rail > .ant-btn-primary :is(span, .anticon, svg),
+.app-shell .ant-btn-primary :is(span, .anticon, svg),
+.app-shell .ant-btn-color-primary :is(span, .anticon, svg) {
+  color: #ffffff !important;
+  fill: currentColor;
+}
+
+.agent-runtime-panel .ant-form-item {
+  margin-bottom: 0;
+}
+
+@media (max-width: 520px) {
+  .dataset-intake-head {
+    display: grid;
+  }
+
+  .dataset-intake-statuses {
+    justify-content: flex-start;
+  }
+
+  .dataset-intake-actions {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .dataset-intake-actions .ant-btn {
+    width: 100%;
   }
 }

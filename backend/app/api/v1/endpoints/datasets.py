@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-from pathlib import Path
 import shutil
+from pathlib import Path
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException
-from fastapi import File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -17,16 +16,19 @@ from app.schemas.dataset import (
     DatasetConfigPlan,
     DatasetConfigPlanRequest,
     DatasetGenerationPlaceholder,
+    DatasetIntakeAnalysis,
+    DatasetIntakeAnalyzeRequest,
     DatasetLabelMapUpdate,
-    DatasetProfile,
     DatasetProcessRequest,
     DatasetProcessResult,
+    DatasetProfile,
     DatasetUploadFinalizeRequest,
     DatasetUploadResponse,
     DatasetValidationReport,
     DatasetVersion,
     DatasetVersionCreate,
 )
+from app.services.dataset_intake import DatasetIntakeAgent
 
 router = APIRouter()
 
@@ -130,6 +132,15 @@ def abort_dataset_upload(project_id: str, upload_id: str) -> dict[str, str]:
     if upload_dir.exists():
         shutil.rmtree(upload_dir)
     return {"status": "removed"}
+
+
+@router.post("/analyze-upload", response_model=DatasetIntakeAnalysis)
+def analyze_dataset_upload(request: DatasetIntakeAnalyzeRequest) -> DatasetIntakeAnalysis:
+    upload_dir = _upload_dir(request.project_id, request.upload_id)
+    if not upload_dir.exists():
+        raise HTTPException(status_code=404, detail="上传会话不存在，请重新选择数据集。")
+    upload = _finalize_uploaded_dataset(upload_dir)
+    return DatasetIntakeAgent().analyze(upload, upload_dir)
 
 
 @router.get("", response_model=list[DatasetVersion])

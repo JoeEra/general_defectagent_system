@@ -1,0 +1,7 @@
+interface:
+  display_name: "Autonomous Defect Agent Development"
+  short_description: "Phase-based autonomous platform development."
+  default_prompt: "Use $autonomous-defect-agent-development to enter autonomous development mode for the defect inspection agent platform, choose the next safe phase, implement it with tests, and write progress notes."
+
+policy:
+  allow_implicit_invocation: true

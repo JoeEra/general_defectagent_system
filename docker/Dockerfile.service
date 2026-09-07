@@ -16,4 +16,4 @@ RUN uv sync --no-install-project --no-dev
 COPY backend/ ./backend/
 COPY alembic.ini .
 
-CMD ["sh", "-c", "mkdir -p /app/data/platform_runtime && python -m alembic upgrade head && python -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8080"]
+CMD ["sh", "-c", "mkdir -p \"${DATA_DIR:-/app/runtime/server}\" && python -m alembic upgrade head && python -m uvicorn app.main:app --app-dir backend --host \"${HOST:-0.0.0.0}\" --port \"${PORT:-8080}\""]

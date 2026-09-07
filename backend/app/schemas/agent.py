@@ -39,6 +39,7 @@ class LLMProviderConfig(BaseModel):
     model_name: str
     base_url: str | None = None
     masked_api_key: str
+    key_status: str = "ready"
     enabled: bool
     is_default: bool
     monthly_budget_cny: float = 0.0
@@ -59,6 +60,33 @@ class LLMProviderTestResult(BaseModel):
     reply: str
     estimated_cost_cny: float = 0.0
     error: str | None = None
+
+
+class AgentSmokeTestRequest(BaseModel):
+    """Safe by default; external model calls require an explicit opt-in."""
+
+    verify_external_llm: bool = False
+
+
+class AgentSmokeTestItem(BaseModel):
+    item_id: str
+    scope: str
+    title: str
+    status: str
+    summary: str
+    runtime_source: str = ""
+    details: list[str] = Field(default_factory=list)
+    duration_ms: int = 0
+
+
+class AgentSmokeTestResult(BaseModel):
+    mode: str = "safe"
+    started_at: datetime = Field(default_factory=utc_now)
+    completed_at: datetime = Field(default_factory=utc_now)
+    items: list[AgentSmokeTestItem] = Field(default_factory=list)
+    passed: int = 0
+    warnings: int = 0
+    failed: int = 0
 
 
 class AgentSettingUpdate(BaseModel):

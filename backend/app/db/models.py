@@ -267,6 +267,7 @@ class LLMProviderConfigModel(TimestampMixin, Base):
     model_name: Mapped[str] = mapped_column(String(255), nullable=False)
     base_url: Mapped[str | None] = mapped_column(Text)
     api_key: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    api_key_encrypted: Mapped[str] = mapped_column(Text, default="", nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_default: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
     monthly_budget_cny: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)

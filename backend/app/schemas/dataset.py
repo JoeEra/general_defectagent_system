@@ -39,6 +39,36 @@ class DatasetUploadFinalizeRequest(BaseModel):
     upload_id: str
 
 
+class DatasetIntakeAnalyzeRequest(BaseModel):
+    project_id: str
+    upload_id: str
+
+
+class DatasetIntakeOption(BaseModel):
+    option_id: str
+    title: str
+    summary: str
+    task_type: TaskType
+    label_mode: str
+    confidence: float = Field(ge=0, le=1)
+    recommended: bool = False
+    labels: list[str] = Field(default_factory=list)
+    label_map: list[LabelMapping] = Field(default_factory=list)
+    reasons: list[str] = Field(default_factory=list)
+
+
+class DatasetIntakeAnalysis(BaseModel):
+    source_uri: str
+    file_count: int
+    total_bytes: int
+    status: str = "ready"
+    source: str = "local-rule"
+    detected_structure: str
+    evidence: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    options: list[DatasetIntakeOption] = Field(default_factory=list)
+
+
 class DatasetVersion(BaseModel):
     dataset_version_id: str
     project_id: str
@@ -88,9 +118,22 @@ class DatasetConfigPlanRequest(BaseModel):
     allow_rule_fallback: bool = False
 
 
+class DatasetReasoningStep(BaseModel):
+    stage: str
+    title: str
+    status: str = "completed"
+    observation: str
+    conclusion: str
+
+
 class DatasetConfigPlan(BaseModel):
     dataset_version_id: str
     project_id: str
+    status: str = "ready"
+    confidence: float = Field(default=0.0, ge=0, le=1)
+    decision_summary: str = ""
+    evidence: list[str] = Field(default_factory=list)
+    analysis_steps: list[DatasetReasoningStep] = Field(default_factory=list)
     split_strategy: dict[str, Any] = Field(default_factory=dict)
     tier_strategy: dict[str, Any] = Field(default_factory=dict)
     augmentation_strategy: dict[str, Any] = Field(default_factory=dict)
